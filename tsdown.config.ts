@@ -1,6 +1,5 @@
 import './scripts/common/path-join.js';
 import { defineConfig } from 'tsdown';
-import funcMacro from 'rollup-plugin-func-macro';
 import { replacePlugin } from './scripts/replace.js';
 
 const lib = process.env.LIB_DIR!;
@@ -26,5 +25,5 @@ export default defineConfig({
     '@tests/': root.join('tests'),
   },
   minify: true,
-  plugins: [replacePlugin(), funcMacro()],
+  plugins: [replacePlugin()],
 });

@@ -36,7 +36,6 @@
   "devDependencies": {
     "@rollup/plugin-replace": "^6.0.3",
     "@types/node": "^26.1.0",
-    "rollup-plugin-func-macro": "^1.2.3",
     "tsdown": "^0.22.3",
     "typescript": "^6.0.3"
   }

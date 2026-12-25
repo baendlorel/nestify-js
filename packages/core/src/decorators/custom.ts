@@ -14,7 +14,7 @@ import { metaGet, metaSet } from '@core/register/meta.js';
 export function createDecorator<T = unknown>(key: SSKey) {
   return function (metadata: T) {
     return function (_target: Constructor | AnyFunction, context: DecoratorContext) {
-      expectDecoratorContext(context, `__func__ Invalid decorator context, got ${typeof context}`);
+      expectDecoratorContext(context, `Invalid decorator context, got ${typeof context}`);
 
       if (context.kind === 'class') {
         metaSet<T>(context, [sym.custom.root, key], metadata);

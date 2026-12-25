@@ -41,7 +41,6 @@
     "@vitest/coverage-v8": "^5.1.2",
     "oxlint": "^1.99.0",
     "prettier": "^3.10.3",
-    "rollup-plugin-func-macro": "^1.2.3",
     "tsdown": "^0.23.12",
     "tslib": "^2.9.1",
     "tsx": "^4.23.16",
