@@ -387,4 +387,40 @@ describe('cron lifecycle', () => {
     expect(run).toHaveBeenCalledTimes(2);
     await app.close();
   });
+
+  it('rejects a duplicate uid at registration time', async () => {
+    class A {
+      @Cron('* * * * * *', 'dup')
+      handle() {}
+    }
+
+    class B {
+      @Cron('* * * * * *', 'dup')
+      handle() {}
+    }
+
+    const app = cronApp();
+    bindCronJob(app, new A(), A);
+    expect(() => bindCronJob(app, new B(), B)).toThrow("Duplicate cron uid: 'dup'");
+    expect(app.getCronJobStates()).toHaveLength(1);
+    await app.close();
+  });
+
+  it('controls every instance of a class that shares a uid', async () => {
+    class Task {
+      @Cron('* * * * * *', 'shared-ctl')
+      handle() {}
+    }
+
+    const app = cronApp();
+    bindCronJob(app, new Task(), Task);
+    bindCronJob(app, new Task(), Task);
+
+    app.startCronJob('shared-ctl');
+    expect(app.getCronJobStates().map((s) => s.running)).toEqual([true, true]);
+
+    app.stopCronJob('shared-ctl');
+    expect(app.getCronJobStates().map((s) => s.running)).toEqual([false, false]);
+    await app.close();
+  });
 });

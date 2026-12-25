@@ -13,6 +13,9 @@ interface CronMeta {
 
 interface JobData {
   uid?: string;
+  /** Declaring class and method, a uid may only be shared by instances of the same one */
+  source: string;
+  sourceClass: Constructor;
   expression: string;
   task: ScheduledTask;
 }
@@ -73,7 +76,8 @@ function initMethods(app: NestifyInstance, store: CronStore) {
   }
 
   const jobs = store.jobs;
-  const findJob = (uid: string) => jobs.find((job) => job.uid === uid);
+  // Instances of the same class share one uid, so every matching job is controlled
+  const findJobs = (uid: string) => jobs.filter((job) => job.uid === uid);
 
   app.launchCronJobs = () => {
     for (let i = 0; i < jobs.length; i++) {
@@ -88,7 +92,7 @@ function initMethods(app: NestifyInstance, store: CronStore) {
       return;
     }
 
-    findJob(uid)?.task.start();
+    findJobs(uid).forEach((job) => job.task.start());
   };
 
   app.stopCronJob = (uid: string) => {
@@ -97,7 +101,7 @@ function initMethods(app: NestifyInstance, store: CronStore) {
       return;
     }
 
-    findJob(uid)?.task.stop();
+    findJobs(uid).forEach((job) => job.task.stop());
   };
 
   app.getCronJobStates = () =>
@@ -154,10 +158,19 @@ export function bindCronJob(app: NestifyInstance, instance: InstanceType<Constru
 
     const { expression, uid } = entries[i][1];
 
+    // FIXED 不同方法不能共用 uid，否则 start/stopCronJob 会误控制无关任务；同一方法的多个实例可共用。
+    const source = `${entries[i][0]}`;
+    if (
+      uid !== undefined &&
+      store.jobs.some((job) => job.uid === uid && (job.sourceClass !== sourceClass || job.source !== source))
+    ) {
+      throw new Error(`Duplicate cron uid: '${uid}'`);
+    }
+
     // FIXED 只创建任务；计时、重叠控制与取消全部由 node-cron 实现。
     const task = cron.createTask(expression, () => promiseTry(target, instance).catch(err));
 
-    store.jobs.push({ uid, expression, task });
+    store.jobs.push({ uid, source, sourceClass, expression, task });
   }
 }
 

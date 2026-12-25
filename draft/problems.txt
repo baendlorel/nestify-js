@@ -182,10 +182,10 @@ NestJS 对照：允许同一 controller 声明在多个模块中（`RoutesResolv
 ✅ 34. 彻底删除 `@ApiSchema` 与 `@Opt`
 相应地增加了@bodilimit和@description
 
-35. `startCronJob` / `stopCronJob` 在 uid 重复时只作用于第一个任务
+✅ 35. `startCronJob` / `stopCronJob` 在 uid 重复时只作用于第一个任务
 位置：packages/core/src/schedule/cron.ts:91、packages/core/src/schedule/cron.ts:100
+测试：packages/core/tests/cron.test.ts
 现状：`findJob(uid)` 使用 `Array.find`，重复 `uid` 时其余任务不受控。
-影响：配置错误难以发现，但不构成越权。
-说明：可在注册期校验 uid 唯一，属增强项。
+实现：`bindCronJob` 注册任务前检查 uid：被**不同的类/方法**重复使用时抛 `Duplicate cron uid: '<uid>'`，在启动期暴露配置错误；同一类同一方法的多个实例可共用 uid（既有设计），此时 `startCronJob` / `stopCronJob` 改为作用于该 uid 的全部任务，不再只取第一个；未提供 uid 的任务不受影响。
 
 ----20261225
