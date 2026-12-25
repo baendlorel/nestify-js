@@ -1,4 +1,5 @@
 // Validator integration
 // This package provides validation support for nestify-js
 
-export {};
+export { ValidationError } from './errors.js';
+export * from './decorators.js';
