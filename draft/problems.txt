@@ -188,14 +188,4 @@ NestJS 对照：允许同一 controller 声明在多个模块中（`RoutesResolv
 影响：配置错误难以发现，但不构成越权。
 说明：可在注册期校验 uid 唯一，属增强项。
 
-验证记录
-========
-- pnpm exec vitest run packages/core/tests：20 个文件、155 项通过（新增 `route-metadata.test.ts`：`@BodyLimit` / `@Description` 共 6 项）。
-- pnpm -C packages/core run check（tsc --noEmit）：通过。
-- 第一轮 23 项逐条复核：实现均在位；第 11 项仍为有意设计（factory 按声明顺序取依赖）。
-- 新增回归用例：http-method（方法名校验、尾斜杠强制等价）、provider-values（别名声明顺序 / 别名越界）、multipart-integration（文件数量超限 413）、filter-integration（未注册过滤器、响应已发送）、jwt（空密钥、非对象载荷）。
-- 尾斜杠策略：`concatRoute` 注册无尾斜杠 URL；`nestify()` 强制 `routerOptions.ignoreTrailingSlash: true`，且不再暴露开关（与 NestJS 一致），`/a` 与 `/a/` 等价。相关既有测试 URL 已由 `/xxx/` 改为 `/xxx`。
-- cron 调度依赖 `node-cron@^4.6.0`（`createTask` / `start` / `stop` / `destroy` / `getNextRun`）。
-- 临时探针测试文件已删除；未对生产部署配置、超大输入或并发场景作穷举。
-- 根目录 tests 与 packages/nestify/tests 的既有失败（缺 fastify、源码运行时 _throw 未定义）与本轮改动无关。
-
+----20261225
