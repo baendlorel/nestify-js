@@ -62,7 +62,7 @@
 - `JwtGuard(customJwt)` 动态生成的 Guard 类不会自动注册进 app 的 injector；在 `@UseGuards(JwtGuard(customJwt))` 中使用时，必须手动把它加入某模块 providers 或 `registerGlobalMiddlewares`，否则运行期报 `Cannot find class for token`，且报错不容易理解。建议自动注册或文档明确说明。
 - `extractTokenFromHeader`（`jwt.guard.ts:74-84`）：`authorization.split(' ')` 对多个连续空格、大小写 `bearer` 不健壮；`Bearer` 前后有空格会算出空 token。建议用正则 `/^Bearer\s+(\S+)$/i` 并检查数组型 header。
 
-### 9. 限流内存无界增长（可被用作内存 DoS）
+### 9. ✅ 限流内存无界增长（可被用作内存 DoS）
 `packages/core/src/decorators/router/throttle.ts:36,123-126,155-161`
 `MAX_TRACKED_CLIENTS = 1000` 只在**新建窗口**时检查，且 `purgeExpired` 只删除已过期窗口。攻击者用大量不同 IP 在 ttl 内持续请求时，Map 会无限增长（1000 只是上限检查的触发点，不是硬上限）。
 建议：命中上限时直接淘汰最早/过期条目（LRU 或按 resetAt 排序），并声明仅单进程有效；多实例部署需要外部存储（可留作扩展点）。

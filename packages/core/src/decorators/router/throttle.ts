@@ -32,8 +32,8 @@ const THROTTLE_KEY = Symbol('nestify-throttle');
 /** Stores the normalized options on the class / method metadata. */
 const setThrottleOptions = createDecorator<ThrottleOptions>(THROTTLE_KEY);
 
-/** Do not let an unbounded number of clients grow the in-memory store. */
-const MAX_TRACKED_CLIENTS = 1000;
+/** How often expired windows are swept out of memory, in milliseconds. */
+const SWEEP_INTERVAL = 60_000;
 
 /** Back-off state of one client on one route. */
 interface ThrottleWindow {
@@ -82,6 +82,11 @@ export class ThrottleGuard extends NestifyGuard {
   /** Route windows, keyed by the controller class then by `handler:client`. */
   private readonly windows = new WeakMap<object, Map<string, ThrottleWindow>>();
 
+  /** Every map in `windows`, kept so the sweep can iterate them. */
+  private readonly windowMaps = new Set<Map<string, ThrottleWindow>>();
+
+  private nextSweepAt = 0;
+
   /** `@Throttle` on both the class and the method adds this guard twice, count a request only once. */
   private readonly handled = new WeakSet<object>();
 
@@ -112,6 +117,7 @@ export class ThrottleGuard extends NestifyGuard {
     options: ThrottleOptions,
   ): boolean {
     const now = Date.now();
+    this.sweep(now);
     const windows = this.getWindows(cls);
     const key = `${String(field)}:${getClientKey(request)}`;
 
@@ -119,10 +125,6 @@ export class ThrottleGuard extends NestifyGuard {
     if (!window || now >= window.resetAt) {
       window = { count: 0, resetAt: now + options.ttl };
       windows.set(key, window);
-
-      if (windows.size > MAX_TRACKED_CLIENTS) {
-        this.purgeExpired(windows, now);
-      }
     }
 
     window.count++;
@@ -148,14 +150,22 @@ export class ThrottleGuard extends NestifyGuard {
     if (!windows) {
       windows = new Map();
       this.windows.set(cls, windows);
+      this.windowMaps.add(windows);
     }
     return windows;
   }
 
-  private purgeExpired(windows: Map<string, ThrottleWindow>, now: number): void {
-    for (const [key, window] of windows) {
-      if (now >= window.resetAt) {
-        windows.delete(key);
+  private sweep(now: number): void {
+    if (now < this.nextSweepAt) {
+      return;
+    }
+    this.nextSweepAt = now + SWEEP_INTERVAL;
+
+    for (const windows of this.windowMaps) {
+      for (const [key, window] of windows) {
+        if (now >= window.resetAt) {
+          windows.delete(key);
+        }
       }
     }
   }

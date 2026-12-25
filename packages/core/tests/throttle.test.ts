@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Controller, Get, Module, Throttle, nestify } from '@core/index.js';
+import { ThrottleGuard } from '@core/decorators/router/throttle.js';
 
 /**
  * `_throw` is a build-time macro that does not exist when sources run directly
@@ -96,6 +97,52 @@ describe('@Throttle', () => {
       }
     } finally {
       await app.close();
+    }
+  });
+
+  it('sweeps expired windows but never shortens a live one', () => {
+    vi.useFakeTimers();
+    try {
+      @Controller()
+      class RateController {
+        @Get('sweep')
+        @Throttle({ limit: 1, ttl: 10_000 })
+        sweep() {
+          return 'ok';
+        }
+      }
+
+      const guard = new ThrottleGuard();
+      const handler = RateController.prototype.sweep;
+      const hit = (ip: string) => {
+        const reply = { header: () => reply };
+        const http = { getRequest: () => ({ ip }), getReply: () => reply };
+        return guard.canActivate({
+          getClass: () => RateController,
+          getHandler: () => handler,
+          switchToHttp: () => http,
+        } as never);
+      };
+      const tracked = () =>
+        [...(guard as unknown as { windowMaps: Set<Map<string, unknown>> }).windowMaps].reduce(
+          (total, windows) => total + windows.size,
+          0,
+        );
+
+      for (let i = 0; i < 50; i++) {
+        hit(`client-${i}`);
+      }
+      expect(tracked()).toBe(50);
+
+      // a swept window must not lose its counter while it is still live
+      expect(() => hit('client-0')).toThrow();
+
+      // every window expired and the sweep interval has passed
+      vi.advanceTimersByTime(70_000);
+      hit('late');
+      expect(tracked()).toBe(1);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
