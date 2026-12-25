@@ -37,8 +37,8 @@
 
 1.0 应移除这些输出或改为可配置的 `app.log.debug`；否则用户无法通过 `logger: false` 静音，且日志不结构化。另：`startCronJob/stopCronJob` 找不到 uid 时静默忽略，建议返回 boolean 或抛错/打日志。
 
-### 5. 发布脚本无法发布 1.0.0
-`scripts/publish.ts:24`：`maxVer.duplicate().bumpPatch()` 写死了 patch 版本号。要发 `1.0.0` 必须增加 `--major` / `--minor` 或显式版本参数。同时注意 monorepo 版本必须同步：core/nestify 0.7.2、swagger 0.2.1、root 0.2.0；swagger 目前甚至不在同步发布逻辑中（需确认 `getPackageInfo` 的分组）。
+### 5.✅ 发布脚本无法发布 1.0.0
+正式的发布会手动郑重操作，脚本不支持是正常的。
 
 ---
 
