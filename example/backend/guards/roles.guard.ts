@@ -2,7 +2,6 @@ import { Guard } from '@core/decorators/middlewares/guard.js';
 import { ExecutionContext } from '@core/common/execution-context.js';
 import { NestifyGuard } from '@core/types/middleware.js';
 import { getMethodMetadata, getClassMetadata } from '@core/decorators/custom.js';
-import { JwtService } from '@core/index.js';
 
 @Guard()
 export class RolesGuard implements NestifyGuard {
@@ -19,7 +18,8 @@ export class RolesGuard implements NestifyGuard {
 
     const http = context.switchToHttp();
     const request = http.getRequest();
-    const user = JwtService.getUserFromRequest(request);
+    // Expects an earlier auth guard (implemented by the user) to attach `request.user`
+    const user = (request as any).user;
 
     if (!user?.role) {
       return false;

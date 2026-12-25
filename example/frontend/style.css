@@ -48,16 +48,6 @@ section {
   border-left: 4px solid #667eea;
 }
 
-section.auth-section {
-  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-  border-left-color: #f5576c;
-  font-family: consolas, monospace;
-}
-
-section.auth-section h2 {
-  font-family: consolas, monospace;
-}
-
 h2 {
   color: #667eea;
   margin-bottom: 15px;
@@ -164,29 +154,6 @@ ul {
 
 ul li {
   margin: 5px 0;
-}
-
-footer {
-  margin-top: 40px;
-  padding-top: 20px;
-  border-top: 2px solid #667eea;
-  text-align: center;
-}
-
-footer p {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 15px;
-  flex-wrap: wrap;
-}
-
-#token-display {
-  font-family: consolas, monospace;
-  background: #f5f5f5;
-  padding: 5px 10px;
-  border-radius: 3px;
-  font-size: 0.9em;
 }
 
 /* Responsive */

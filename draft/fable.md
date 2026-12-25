@@ -44,19 +44,19 @@
 
 ## P1：高优先级正确性 / 安全问题
 
-### 6. JWT 的 `notBefore` 把「秒」和「时间戳」混为一谈
+### 6. ✅ JWT 的 `notBefore` 把「秒」和「时间戳」混为一谈
 `packages/core/src/auth/jwt.ts:144-150`、`packages/core/src/types/auth.ts:39-41`
 - 类型注释写 "seconds or timestamp"，实现却是 `now + Number(opts.notBefore)`，传时间戳会被翻倍。
 - 用真值判断，`notBefore: 0` 被忽略；非法值（如 `"abc"`）变成 `NaN` 静默写入 payload；`expiresIn` 做了严格校验，`notBefore` 没有。
 - `notBefore` 是相对时间还是绝对时间应统一（建议与 `expiresIn` 一致只接受秒，或单独提供 `nbf` 绝对时间）。
 
-### 7. JWT 无过期时间也放行，且 `verify` 抛出的不是 HTTP 异常
+### 7. ✅ JWT 无过期时间也放行，且 `verify` 抛出的不是 HTTP 异常
 `packages/core/src/auth/jwt.ts:198-291`
 - 默认 `sign` 不设置 `exp`，`verify` 对没有 `exp` 的 token 直接通过；1.0 建议提供 `requireExpiration` 选项（或默认开启），并文档化。
 - 格式错误 / header 非法 / 签名错误 / payload 非法时抛的是普通 `Error`。`JwtGuard` 会包装成 401，但直接调用 `jwt.verify()` 或自定义 Guard 时会被默认过滤器当作 500，且默认会泄露原始 message。建议统一抛 `UnauthorizedException`。
 - 验证时未校验 `typ`；`aud`/`iss` 仅在传入 verifyOptions 时检查，`signOptions.audience` 不会自动成为验证要求（可接受，但需文档说明）。
 
-### 8. 全局单例 `jwt` 与多实例设计冲突
+### 8. ✅ 全局单例 `jwt` 与多实例设计冲突
 `packages/core/src/auth/jwt.ts:314`、`packages/core/src/auth/jwt.guard.ts:33-94`
 - `jwt` 是模块级可变单例，`jwt.configure()` 会影响同一进程内所有 app 和所有测试；与框架主打的「多实例完全隔离」不一致。
 - `JwtGuard(customJwt)` 动态生成的 Guard 类不会自动注册进 app 的 injector；在 `@UseGuards(JwtGuard(customJwt))` 中使用时，必须手动把它加入某模块 providers 或 `registerGlobalMiddlewares`，否则运行期报 `Cannot find class for token`，且报错不容易理解。建议自动注册或文档明确说明。
@@ -127,14 +127,14 @@
 按对「NestJS 替代品」心智模型的重要性排序：
 
 1. **应用生命周期钩子**（最重要）：目前缺少 `onModuleInit` / `onApplicationBootstrap` / `beforeApplicationShutdown` / `onModuleDestroy` / `onApplicationShutdown`。用户只能自己把初始化塞进 factory 或 controller。建议在 `Injector.apply()` 后、`listen` 前调用 init 类钩子，并在 `app.close()` 的 `onClose` 中反向调用销毁钩子（注意异步、错误隔离、多实例隔离）。
-2. **JWT 配置纳入 app 级**：提供 `JwtModule` / `useGlobalJwt(config)` 或允许 `jwt` 实例通过 DI 注入，避免全局单例串味；同时支持在 guard 装饰器上直接传 verify options。
+2. **✅ JWT 配置纳入 app 级**：提供 `JwtModule` / `useGlobalJwt(config)` 或允许 `jwt` 实例通过 DI 注入，避免全局单例串味；同时支持在 guard 装饰器上直接传 verify options。
 3. **请求装饰器族**：现在只有 `@Body/@Query/@Params/@Ip/@Raw`，缺少 `@Headers()`、`@Req()`、`@Res()`（原始 reply，含 passthrough 语义）、`@Cookies()`、`@Header('x', 'y')`、`@HttpCode(201)`、`@Redirect(url, status)`。这些是 NestJS 迁移的高频需求。
 4. **全局路由前缀 / API 版本**：`nestify(..., { globalPrefix: 'api', versioning: ... })`，避免用户给每个 Controller 手写前缀；模块前缀可一起规范化。
 5. **泛化错误格式与校验错误**：统一 `{ statusCode, error, message, path?, errors?: [{ path, message }] }`，并把默认 404/框架级错误也接入；文档说明 `onlyInternalServerError` 推荐值。
 6. **限流可扩展存储**：`ThrottleGuard` 支持传 store（内存 / Redis），至少暴露接口并修复内存淘汰。
 7. **上传的流式 / 落盘模式**：当前强制全部读入内存（`file.pipe.ts:55,79` 调用 `toBuffer()`），即使 handler 只想流式转发也会占满内存。建议提供可选的 `{ storage: 'stream' | 'buffer' }`（stream 模式下大小限制由流校验或 `toBuffer` 按需触发），并合并全局与路由级 `limits`（现在 `partOptions` 传入装饰器 `limits` 会覆盖插件全局 limits）。
-8. **JWT 算法 / 密钥能力**：HS256 之外的需求可后续；至少支持 `expiresIn` 默认值与 `requireExpiration`、`clockTolerance` 等 verifyOptions 的全局默认与 signing payload 保留字段保护。
-9. **JWT Guard 更细的控制**：`@Public()` / `@SkipAuth()` 配合全局 guard、`@UseGuards(JwtGuard)` 的无参形式（目前 `tests/auth.test.ts` 使用无参 `JwtGuard`，但导出的是函数，需要确认文档/类型一致性——见下）。
+8. **✅ JWT 算法 / 密钥能力**：HS256 之外的需求可后续；至少支持 `expiresIn` 默认值与 `requireExpiration`、`clockTolerance` 等 verifyOptions 的全局默认与 signing payload 保留字段保护。
+9. **✅ JWT Guard 更细的控制**：`@Public()` / `@SkipAuth()` 配合全局 guard、`@UseGuards(JwtGuard)` 的无参形式（目前 `tests/auth.test.ts` 使用无参 `JwtGuard`，但导出的是函数，需要确认文档/类型一致性——见下）。
 10. **Cookies / 会话 / CORS / helmet 的一站式文档**：不必内建，但 README 应给出 `plugins` 示例（CORS、helmet、cookie、static、rate-limit），降低上手成本。
 11. **测试支持**：提供 `createTestApp(AppModule)`（不 listen、自动 close、可重置全局 jwt）或文档示例；目前测试里需要手工处理全局模块缓存与单例 jwt。
 12. **OpenAPI 完整链路**：`@Description` 已写入 schema，但没有 `@fastify/swagger` 的默认注册、`setupSwagger` 未文档化、`@Description` 不支持 `operationId` / `deprecated` / `security` / `responses` 元数据。补齐后 OpenAPI 才能成为卖点。
@@ -150,7 +150,7 @@
 - [ ] multipart 客户端错误改为 400/413
 - [ ] 移除 / 改造 `console.log`、`console.warn`
 - [ ] 发布脚本支持 major/minor（1.0.0）
-- [ ] JWT：`notBefore` 校验与语义、无 exp 策略、统一 401 异常、每 app 配置
+- [x] JWT：`notBefore` 校验与语义、无 exp 策略、统一 401 异常、每 app 配置（已删除内置 JWT 模块）
 - [ ] Throttle 内存上限真正生效
 - [ ] 修复 `expectModule` 失败缓存、拦截器返回值校验、模块 prefix 校验、重复路由装饰器
 - [ ] 工厂依赖缺失检查（或明确文档化 + `inject` 支持惰性引用）

@@ -1,9 +1,3 @@
-// Global state
-let authToken = localStorage.getItem('authToken') || '';
-
-// Update token display on load
-updateTokenDisplay();
-
 // Fetch wrapper to reduce boilerplate
 async function fetchAPI(endpoint, options = {}) {
   const baseURL = window.location.origin;
@@ -12,11 +6,6 @@ async function fetchAPI(endpoint, options = {}) {
   const defaultHeaders = {
     'Content-Type': 'application/json',
   };
-
-  // Add auth token if available
-  if (authToken) {
-    defaultHeaders['Authorization'] = `Bearer ${authToken}`;
-  }
 
   const config = {
     ...options,
@@ -52,65 +41,6 @@ function displayError(elementId, error) {
   const element = document.getElementById(elementId);
   element.textContent = `Error: ${error.message}`;
   element.className = 'result error';
-}
-
-function updateTokenDisplay() {
-  const display = document.getElementById('token-display');
-  if (authToken) {
-    display.textContent = authToken.substring(0, 20) + '...';
-  } else {
-    display.textContent = 'Not logged in';
-  }
-}
-
-// ============= Authentication =============
-
-async function login() {
-  const username = document.getElementById('username').value;
-  const password = document.getElementById('password').value;
-
-  try {
-    const data = await fetchAPI('/api/auth/login/', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    });
-
-    authToken = data.data.access_token;
-    localStorage.setItem('authToken', authToken);
-    updateTokenDisplay();
-
-    displayResult('auth-result', data);
-  } catch (error) {
-    displayError('auth-result', error);
-  }
-}
-
-async function getProfile() {
-  try {
-    const data = await fetchAPI('/api/auth/profile/');
-    displayResult('auth-result', data);
-  } catch (error) {
-    displayError('auth-result', error);
-  }
-}
-
-async function verifyToken() {
-  try {
-    const data = await fetchAPI('/api/auth/verify/', {
-      method: 'POST',
-      body: JSON.stringify({ token: authToken }),
-    });
-    displayResult('auth-result', data);
-  } catch (error) {
-    displayError('auth-result', error);
-  }
-}
-
-function logout() {
-  authToken = '';
-  localStorage.removeItem('authToken');
-  updateTokenDisplay();
-  displayResult('auth-result', { message: 'Logged out successfully' });
 }
 
 // ============= User Management =============
@@ -203,7 +133,6 @@ async function uploadSingle() {
   try {
     const response = await fetch('/api/upload/single/', {
       method: 'POST',
-      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
       body: formData,
     });
 
@@ -236,7 +165,6 @@ async function uploadMultiple() {
   try {
     const response = await fetch('/api/upload/multiple/', {
       method: 'POST',
-      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
       body: formData,
     });
 

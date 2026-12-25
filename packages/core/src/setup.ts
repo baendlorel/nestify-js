@@ -5,7 +5,6 @@ import { PipeParams } from './pipes/params.pipe.js';
 import { PipeIp } from './pipes/ip.pipe.js';
 import { PipeQuery } from './pipes/query.pipe.js';
 import { PipeRaw } from './pipes/raw.pipe.js';
-import { JwtGuard } from './auth/jwt.guard.js';
 import { ThrottleGuard } from './decorators/router/throttle.js';
 
 /**
@@ -20,6 +19,5 @@ export const BuiltinMiddlewares: ProviderOptions[] = [
   PipeIp,
   PipeQuery,
   PipeRaw,
-  JwtGuard(),
   ThrottleGuard,
 ];

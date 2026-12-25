@@ -8,7 +8,6 @@ import { Inject } from '../../../packages/core/src/decorators/inject.js';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 
 import { UserService } from '../services/user.service.js';
-import { JwtGuard } from '../../../packages/core/src/auth/jwt.guard.js';
 import { RolesGuard } from '../guards/roles.guard.js';
 import { Roles } from '../decorators/roles.decorator.js';
 import { TransformInterceptor } from '../interceptors/transform.interceptor.js';
@@ -48,7 +47,7 @@ export class UserController {
 
   @Post()
   @Body()
-  @UseGuards(JwtGuard(), RolesGuard)
+  @UseGuards(RolesGuard)
   @Roles(['admin'])
   create(body: any) {
     const { username, email, role } = body;
@@ -60,7 +59,7 @@ export class UserController {
 
   @Patch(':id')
   @Body()
-  @UseGuards(JwtGuard(), RolesGuard)
+  @UseGuards(RolesGuard)
   @Roles(['admin'])
   update(body: any, reply: FastifyReply, req: FastifyRequest) {
     const id = parseInt((req.params as any).id, 10);
@@ -75,7 +74,7 @@ export class UserController {
   }
 
   @Delete(':id')
-  @UseGuards(JwtGuard(), RolesGuard)
+  @UseGuards(RolesGuard)
   @Roles(['admin'])
   delete(req: FastifyRequest) {
     const id = parseInt((req.params as any).id, 10);

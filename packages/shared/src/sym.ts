@@ -161,10 +161,4 @@ export namespace sym {
    * Stores file upload metadata for multipart/form-data
    */
   export const file = Symbol('file');
-
-  /**
-   * Stores authenticated user on FastifyRequest
-   * - Used by authentication guards to attach user info to request
-   */
-  export const user = Symbol('user');
 }

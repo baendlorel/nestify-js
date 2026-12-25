@@ -359,31 +359,6 @@ await nestify(AppModule, {
 class AppModule {}
 ```
 
-### 内置 JWT 守卫
-
-使用默认 `jwt` 服务或 `JwtGuard()` 前请配置非空密钥，框架不再提供默认签名密钥。
-
-`JwtService` 仅支持 HS256，使用标准 base64url 编码的 HMAC 签名，并在验证时拒绝不支持的 header 算法。旧版本生成的令牌使用了非标准签名，通常需要重新签发；验证时不会回退接受旧签名。
-
-框架自带 `JwtGuard`（已自动注册，无需加入 providers）。它会校验 `Authorization: Bearer <token>` 中的 token，并把解码后的 payload 挂到请求上：
-
-```typescript
-import { JwtGuard, jwt } from 'nestify-js';
-
-const secret = process.env.JWT_SECRET;
-if (!secret) throw new Error('JWT_SECRET is required');
-jwt.configure({ secret });
-
-@Controller('protected')
-@UseGuards(JwtGuard())
-class ProtectedController {
-  @Get('profile')
-  async getProfile(request: any) {
-    return request;
-  }
-}
-```
-
 ## 文件上传
 
 `@File` 和 `@Files` 会在调用处理方法前将上传文件读入内存，以检测大小限制；文件超限时返回 413。提供的 `file` 流从缓冲内容读取，请根据配置的限制评估内存占用。
@@ -508,7 +483,7 @@ const app = await nestify(AppModule, {
 | `plugins`                           | `readonly [plugin, options?][]`            | 在模块应用之前注册的 fastify 插件                                                                    |
 | `listen`                            | `boolean \| Partial<FastifyListenOptions>` | 所有模块注册完成后开始监听；`true` 时使用 `PORT` / `HOST` 环境变量（默认 3000 / 0.0.0.0）            |
 | `allowCrossModuleCircularReference` | `boolean`                                  | 必须设为 `true` 才允许**跨模块**循环依赖（同模块内的始终允许）。`@default false`                     |
-| `registerGlobalMiddlewares`         | `ProviderOptions[]`                        | 只实例化注册、不全局生效的中间件（内置管道和 `JwtGuard` 会自动前置）                                 |
+| `registerGlobalMiddlewares`         | `ProviderOptions[]`                        | 只实例化注册、不全局生效的中间件（内置管道会自动前置）                                                |
 | `useGlobalGuards`                   | `ProviderOptions[]`                        | 全局生效，按数组顺序：全局 → 控制器 → 方法                                                           |
 | `useGlobalInterceptors`             | `ProviderOptions[]`                        | 全局生效，按数组顺序：全局 → 控制器 → 方法 → 控制器 → 全局                                           |
 | `useGlobalPipes`                    | `ProviderOptions[]`                        | 全局生效，按数组顺序：全局 → 控制器 → 方法                                                           |
@@ -543,7 +518,7 @@ await app.listen({ port: 3000 });
 - ✅ 内置定时任务调度，支持运行时控制
 - ✅ 完全隔离的多 app 实例
 - ✅ OpenAPI/Swagger schema 支持、内置 HTTP 异常
-- ✅ 内置文件上传（`@fastify/multipart`）与 JWT 认证
+- ✅ 内置文件上传（`@fastify/multipart`）
 
 ## License
 

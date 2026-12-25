@@ -1,7 +1,6 @@
 import type { SSKey } from '@nestify-js/shared';
 import { sym } from '@nestify-js/shared';
 
-export * from './auth.js';
 export * from './injection.js';
 
 export interface RouteBasic {

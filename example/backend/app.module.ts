@@ -6,7 +6,6 @@ import { LoggerService } from './services/logger.service.js';
 
 // Controllers
 import { UserController } from './controllers/user.controller.js';
-import { AuthController } from './controllers/auth.controller.js';
 import { UploadController } from './controllers/upload.controller.js';
 import { LogsController } from './controllers/logs.controller.js';
 
@@ -25,14 +24,11 @@ import { PipeFile } from '../../packages/core/src/multipart/pipes/file.pipe.js';
 // Filters
 import { HttpExceptionFilter } from './filters/http-exception.filter.js';
 
-// Auth
-import { JwtGuard } from '../../packages/core/src/auth/jwt.guard.js';
-
 // Cron
 import { ScheduledTasks } from './cron/scheduled-tasks.js';
 
 @Module({
-  controllers: [UserController, AuthController, UploadController, LogsController],
+  controllers: [UserController, UploadController, LogsController],
   providers: [
     // Services
     UserService,
@@ -40,9 +36,6 @@ import { ScheduledTasks } from './cron/scheduled-tasks.js';
 
     // Guards
     RolesGuard,
-
-    // Auth (JwtGuard() returns a cached guard class bound to the default jwt instance)
-    JwtGuard(),
 
     // Interceptors
     LoggingInterceptor,

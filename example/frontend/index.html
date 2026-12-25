@@ -15,20 +15,6 @@
       <p>A comprehensive example showcasing all features</p>
     </header>
 
-    <section class="auth-section">
-      <h2>🔐 Authentication (JWT)</h2>
-      <div class="form">
-        <input type="text" id="username" placeholder="Username (admin/user/guest)" value="admin" />
-        <input type="password" id="password" placeholder="Password" value="password" />
-        <button onclick="login()">Login</button>
-      </div>
-      <div id="auth-result" class="result"></div>
-      <div class="button-group">
-        <button onclick="getProfile()">Get Profile (Protected)</button>
-        <button onclick="verifyToken()">Verify Token</button>
-      </div>
-    </section>
-
     <section>
       <h2>👥 User Management (CRUD + Guards)</h2>
       <div class="button-group">
@@ -94,24 +80,16 @@
       <ul class="features">
         <li>✅ <strong>Decorators:</strong> @Controller, @Get, @Post, @Patch, @Delete</li>
         <li>✅ <strong>Dependency Injection:</strong> @Injectable, @Inject, @Module</li>
-        <li>✅ <strong>Guards:</strong> @Guard, @UseGuards, JwtGuard, RolesGuard</li>
+        <li>✅ <strong>Guards:</strong> @Guard, @UseGuards, RolesGuard</li>
         <li>✅ <strong>Interceptors:</strong> @Interceptor, @UseInterceptors, LoggingInterceptor, TransformInterceptor</li>
         <li>✅ <strong>Pipes:</strong> @Pipe, @UsePipes, @Body, ValidationPipe, ParseIntPipe</li>
         <li>✅ <strong>Filters:</strong> @Filter, @UseFilters, HttpExceptionFilter</li>
         <li>✅ <strong>Custom Decorators:</strong> createCustomDecorator, @Roles</li>
-        <li>✅ <strong>JWT Authentication:</strong> JwtService, JwtGuard</li>
         <li>✅ <strong>File Upload:</strong> @File, @Files (multipart)</li>
         <li>✅ <strong>Cron Jobs:</strong> @Cron, Scheduled tasks</li>
-        <li>✅ <strong>Exception Handling:</strong> HttpException, BadRequestException, UnauthorizedException</li>
+        <li>✅ <strong>Exception Handling:</strong> HttpException, BadRequestException, ForbiddenException, UnauthorizedException</li>
       </ul>
     </section>
-
-    <footer>
-      <p>
-        Token: <span id="token-display">Not logged in</span>
-        <button onclick="logout()">Logout</button>
-      </p>
-    </footer>
   </div>
 
   <script src="main.js"></script>
