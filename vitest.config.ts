@@ -44,6 +44,7 @@ export default defineConfig({
       { find: '@nestify-js/shared', replacement: path.resolve(root, 'packages/shared/src/index.ts') },
       { find: '@nestify-js/core', replacement: path.resolve(root, 'packages/core/src/index.ts') },
       { find: '@nestify-js/swagger', replacement: path.resolve(root, 'packages/swagger/src/index.ts') },
+      { find: '@nestify-js/validator', replacement: path.resolve(root, 'packages/validator/src/index.ts') },
     ],
   },
 });

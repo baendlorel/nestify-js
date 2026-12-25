@@ -22,6 +22,7 @@ export default defineConfig({
     '@core/': packDir.join('core', 'src'),
     '@schema/': packDir.join('schema', 'src'),
     '@swagger/': packDir.join('swagger', 'src'),
+    '@validator/': packDir.join('validator', 'src'),
     '@tests/': root.join('tests'),
   },
   minify: true,

@@ -3,6 +3,7 @@
     { "path": "./packages/shared" },
     { "path": "./packages/core" },
     { "path": "./packages/swagger" },
+    { "path": "./packages/validator" },
     { "path": "./packages/nestify" }
   ],
   "compilerOptions": {
@@ -25,6 +26,7 @@
       "@nestify/core": ["./packages/core/src/index.ts"],
       "@core/*": ["./packages/core/src/*"],
       "@swagger/*": ["./packages/swagger/src/*"],
+      "@validator/*": ["./packages/validator/src/*"],
       "@tests/*": ["./tests/*"]
     }
   },
@@ -35,6 +37,7 @@
     "packages/core/**/*.ts",
     "packages/schema/**/*.ts",
     "packages/swagger/**/*.ts",
+    "packages/validator/**/*.ts",
     "example/**/*.ts",
     "tests/**/*.ts"
   ],
