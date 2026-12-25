@@ -3,3 +3,4 @@
 
 export { ValidationError } from './errors.js';
 export * from './decorators.js';
+export * from './transformer.js';

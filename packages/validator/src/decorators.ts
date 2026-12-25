@@ -1,25 +1,17 @@
+import { readInjectedValue } from './context.js';
 import { ValidationError } from './errors.js';
+import { getFieldMetaFor, updateFieldMeta } from './metadata.js';
+import { plainToInstance } from './transformer.js';
 
 const nm = (cx: DecoratorContext) => String(cx.name);
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
-/**
- * Fields marked with `@IsOptional()` are stored per class metadata.
- * Kept in a WeakMap so multiple validators on the same field can share the flag
- * without relying on decorator evaluation order.
- */
-const optionalFields = new WeakMap<object, Set<PropertyKey>>();
-
 function isOptionalValue(cx: ClassFieldDecoratorContext, value: unknown): boolean {
   if (value !== undefined && value !== null) {
     return false;
   }
-  const metadata = cx.metadata;
-  if (!isObject(metadata)) {
-    return false;
-  }
-  return optionalFields.get(metadata)?.has(cx.name) ?? false;
+  return getFieldMetaFor(cx.metadata as object, cx.name)?.optional === true;
 }
 
 /**
@@ -32,15 +24,21 @@ function fieldDecorator(check: (value: unknown, name: string) => string | undefi
     cx: ClassFieldDecoratorContext<This, Value>,
   ): (value: Value) => Value {
     const name = nm(cx);
+    updateFieldMeta(cx.metadata as object, cx.name, { validated: true });
     return (value: Value) => {
-      if (isOptionalValue(cx, value)) {
-        return value;
+      const resolved = readInjectedValue(cx.metadata as object, cx.name, value) as Value;
+      if (isOptionalValue(cx, resolved)) {
+        return resolved;
       }
-      const message = check(value, name);
+      const condition = getFieldMetaFor(cx.metadata as object, cx.name)?.validateIf;
+      if (condition && !condition(resolved)) {
+        return resolved;
+      }
+      const message = check(resolved, name);
       if (message !== undefined) {
         throw new ValidationError(name, message);
       }
-      return value;
+      return resolved;
     };
   };
 }
@@ -101,12 +99,7 @@ export function IsOptional() {
     if (!isObject(metadata)) {
       return;
     }
-    let fields = optionalFields.get(metadata);
-    if (!fields) {
-      fields = new Set();
-      optionalFields.set(metadata, fields);
-    }
-    fields.add(cx.name);
+    updateFieldMeta(metadata, cx.name, { optional: true });
   };
 }
 
@@ -559,5 +552,114 @@ export function ArrayUnique(selector?: (item: any) => unknown) {
       seen.add(key);
     }
     return undefined;
+  });
+}
+
+export interface ValidateNestedOptions {
+  /**
+   * When `true`, validates every item of an array instead of a single value.
+   */
+  each?: boolean;
+}
+
+/**
+ * Validates nested objects. Combined with `@Type(() => ChildDto)` the nested plain value
+ * is converted to a DTO first, so its own decorators run during construction.
+ */
+export function ValidateNested(options?: ValidateNestedOptions) {
+  if (options !== undefined && !isObject(options)) {
+    throw new Error('ValidateNested decorator options must be an object');
+  }
+  if (options?.each !== undefined && typeof options.each !== 'boolean') {
+    throw new Error('ValidateNested decorator each option must be a boolean');
+  }
+  const each = options?.each === true;
+
+  return function <This, Value>(_: undefined, cx: ClassFieldDecoratorContext<This, Value>) {
+    updateFieldMeta(cx.metadata as object, cx.name, { validated: true, validateNested: true });
+
+    return (value: Value) => {
+      const resolved = readInjectedValue(cx.metadata as object, cx.name, value) as unknown;
+      if (isOptionalValue(cx, resolved)) {
+        return resolved as Value;
+      }
+      const name = nm(cx);
+
+      if (resolved === undefined || resolved === null) {
+        return resolved as Value;
+      }
+
+      if (each) {
+        if (!Array.isArray(resolved)) {
+          return resolved as Value;
+        }
+        if (resolved.length === 0) {
+          return resolved as Value;
+        }
+        for (const item of resolved) {
+          validateNestedItem(item, name);
+        }
+        return resolved as Value;
+      }
+
+      validateNestedItem(resolved, name);
+      return resolved as Value;
+    };
+  };
+}
+
+function validateNestedItem(item: unknown, fieldName: string) {
+  if (!isObject(item)) {
+    throw new ValidationError(fieldName, `${fieldName} must be an object`);
+  }
+  const cls = (item as { constructor?: unknown }).constructor;
+  if (typeof cls === 'function' && cls !== Object) {
+    // Re-constructing re-runs field validation decorators against the instance's own values.
+    plainToInstance(cls as new (...args: any[]) => object, item);
+  }
+}
+
+/**
+ * Conditionally skip all other validation decorators on this field.
+ * The condition is evaluated with the field value when the class is constructed.
+ */
+export function ValidateIf(condition: (value: unknown) => boolean) {
+  if (typeof condition !== 'function') {
+    throw new Error('ValidateIf decorator requires a function');
+  }
+
+  return function <This, Value>(_: undefined, cx: ClassFieldDecoratorContext<This, Value>) {
+    updateFieldMeta(cx.metadata as object, cx.name, {
+      validated: true,
+      validateIf: condition,
+    });
+  };
+}
+
+export interface IsBooleanStringOptions {
+  /**
+   * Also accept numeric `0` / `1` strings.
+   */
+  allowNumeric?: boolean;
+}
+
+/** Checks that a string represents a boolean (`'true'` / `'false'`). */
+export function IsBooleanString(options?: IsBooleanStringOptions) {
+  if (options !== undefined && !isObject(options)) {
+    throw new Error('IsBooleanString decorator options must be an object');
+  }
+  const allowNumeric = options?.allowNumeric === true;
+
+  return fieldDecorator((v, name) => {
+    if (typeof v !== 'string') {
+      return `${name} must be a boolean string`;
+    }
+    if (v === 'true' || v === 'false') {
+      return undefined;
+    }
+    if (allowNumeric && (v === '0' || v === '1')) {
+      return undefined;
+    }
+    return `${name} must be a boolean string`;
   });
 }
