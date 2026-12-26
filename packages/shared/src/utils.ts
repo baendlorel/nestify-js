@@ -1,11 +1,11 @@
-import { _getPrototypeOf } from './native.js';
+import { _getPrototypeOf, _isArray } from './native.js';
 
 type ArrValue<T> = T extends readonly (infer U)[] ? U : never;
 export const concatArr = <T extends readonly unknown[]>(...args: (T | undefined)[]) => {
   if (0 === args.length) {
     return [] as ArrValue<T>[];
   }
-  return args.filter(Array.isArray).flat() as ArrValue<T>[];
+  return args.filter(_isArray).flat() as ArrValue<T>[];
 };
 
 export const toAssigned = (...args: (object | symbol | undefined)[]) =>

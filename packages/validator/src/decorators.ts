@@ -1,13 +1,11 @@
-import { _isRecord, _isNil } from '@nestify-js/shared';
+import { _isRecord, _isNil, _isArray } from '@nestify-js/shared';
 import { ValidationError } from './errors.js';
-import { fieldList, fieldMeta, type Check } from './metadata.js';
+import { fieldList, fieldMeta } from './metadata.js';
 import { validate } from './validate.js';
-
-const fieldDecorator = (check: Check) => fieldList('checks', check);
 
 /** A validator failing with `${field} ${message}`. */
 function rule(test: (value: unknown) => boolean, message: string) {
-  return fieldDecorator((value, name) => (test(value) ? undefined : `${name} ${message}`));
+  return fieldList('checks', (value, name) => (test(value) ? undefined : `${name} ${message}`));
 }
 
 const numberRule = (test: (value: number) => boolean, message: string) =>
@@ -17,7 +15,7 @@ const stringRule = (test: (value: string) => boolean, message: string) =>
   rule((v) => typeof v === 'string' && test(v), message);
 
 const arrayRule = (test: (value: unknown[]) => boolean, message: string) =>
-  rule((v) => Array.isArray(v) && test(v), message);
+  rule((v) => _isArray(v) && test(v), message);
 
 function expectNumberOption(value: number, decorator: string) {
   if (typeof value !== 'number' || Number.isNaN(value)) {
@@ -46,7 +44,7 @@ export function Validate(fn: (value: unknown) => any, message?: string) {
     throw new Error('Validate decorator requires a function');
   }
 
-  return fieldDecorator((value, name) => {
+  return fieldList('checks', (value, name) => {
     try {
       return fn(value) === false ? (message ?? `${name} validation failed`) : undefined;
     } catch (error) {
@@ -322,7 +320,7 @@ export function IsDateString() {
 
 /** Checks that the value is one of the given values. */
 export function IsIn(values: readonly unknown[]) {
-  if (!Array.isArray(values)) {
+  if (!_isArray(values)) {
     throw new Error('IsIn decorator requires an array of values');
   }
   const allowed = [...values];
@@ -331,7 +329,7 @@ export function IsIn(values: readonly unknown[]) {
 
 /** Checks that the value is not one of the given values. */
 export function IsNotIn(values: readonly unknown[]) {
-  if (!Array.isArray(values)) {
+  if (!_isArray(values)) {
     throw new Error('IsNotIn decorator requires an array of values');
   }
   const forbidden = [...values];
@@ -392,11 +390,11 @@ export interface ValidateNestedOptions {
 export function ValidateNested(options?: ValidateNestedOptions) {
   const each = options?.each === true;
 
-  return fieldDecorator((value, name) => {
+  return fieldList('checks', (value, name) => {
     if (_isNil(value)) {
       return undefined;
     }
-    if (each && !Array.isArray(value)) {
+    if (each && !_isArray(value)) {
       return `${name} must be an array`;
     }
     for (const item of each ? (value as unknown[]) : [value]) {
@@ -415,7 +413,7 @@ export function ValidateNested(options?: ValidateNestedOptions) {
 
 /** Checks that the value is an array. */
 export function IsArray() {
-  return rule(Array.isArray, 'must be an array');
+  return rule(_isArray, 'must be an array');
 }
 
 /** Checks that the array has at least `n` elements. */
@@ -446,12 +444,12 @@ export function ArrayNotContains(value: unknown) {
 }
 
 /** Checks that all array elements are unique. An optional selector maps elements to their identity. */
-export function ArrayUnique(selector?: (item: any) => unknown) {
-  return fieldDecorator((v, name) => {
-    if (!Array.isArray(v)) {
+export function ArrayUnique(selector?: (item: any, index?: number, array?: any[]) => unknown) {
+  return fieldList('checks', (v, name) => {
+    if (!_isArray(v)) {
       return `${name} must be an array`;
     }
-    const keys = selector ? v.map((item) => selector(item)) : v;
+    const keys = selector ? v.map(selector) : v;
     return new Set(keys).size === keys.length ? undefined : `${name} must contain unique values`;
   });
 }

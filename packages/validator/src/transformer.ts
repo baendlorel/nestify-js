@@ -1,4 +1,4 @@
-import { _isNil, _isRecord } from '@nestify-js/shared';
+import { _isArray, _isNil, _isRecord } from '@nestify-js/shared';
 import {
   fieldMeta,
   fieldMetas,
@@ -127,7 +127,7 @@ function convertTyped(meta: FieldMeta, value: unknown, options: PlainToInstanceO
   if (!meta.typeEach) {
     return convert(type, value, options);
   }
-  return Array.isArray(value) ? value.map((item) => convert(type, item, options)) : value;
+  return _isArray(value) ? value.map((item) => convert(type, item, options)) : value;
 }
 
 function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, options: PlainToInstanceOptions): T {
@@ -195,7 +195,7 @@ export function plainToInstance<T>(
   if (typeof cls !== 'function') {
     throw new Error('plainToInstance requires a class');
   }
-  if (Array.isArray(plain)) {
+  if (_isArray(plain)) {
     return plain.map((item) => toClassSingle(cls, item, options));
   }
   return toClassSingle(cls, plain, options);
@@ -213,7 +213,7 @@ function toPlain(value: unknown, options: InstanceToPlainOptions, seen: Map<obje
     return seen.get(value);
   }
 
-  if (Array.isArray(value)) {
+  if (_isArray(value)) {
     const items: unknown[] = [];
     seen.set(value, items);
     for (const item of value) {

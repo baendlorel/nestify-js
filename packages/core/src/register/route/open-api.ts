@@ -1,9 +1,10 @@
-import { NestifyError } from '@core/asserts/error.js';
 import type { NestifyInstance } from '@core/types/instance.js';
+import { _isArray } from '@nestify-js/shared';
+import { NestifyError } from '@core/asserts/error.js';
 
 export async function registerOpenApi(app: NestifyInstance, openApi: Array<{ path: string; format: 'json' | 'yaml' }>) {
   if (
-    !Array.isArray(openApi) ||
+    !_isArray(openApi) ||
     openApi.some(
       (v) =>
         typeof v !== 'object' ||
