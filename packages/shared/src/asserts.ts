@@ -1,4 +1,5 @@
-import { type AnyFunction, type Constructor, type SSKey } from './types/primitive.js';
+import type { AnyFunction, Constructor, SSKey } from './types/primitive.js';
+import { _isArray } from './native.js';
 
 export function _isObject<T extends object>(o: unknown): o is T {
   return typeof o === 'object' && o !== null;
@@ -7,6 +8,17 @@ export function _isObject<T extends object>(o: unknown): o is T {
 export function _isKey(o: unknown): o is SSKey {
   return typeof o === 'string' || typeof o === 'symbol';
 }
+
+/**
+ * Whether the value is `null` or `undefined`.
+ */
+export const _isNil = (value: unknown): value is null | undefined => value === undefined || value === null;
+
+/**
+ * A non-null, non-array object.
+ */
+export const _isRecord = (value: unknown): value is Record<PropertyKey, unknown> =>
+  typeof value === 'object' && value !== null && !_isArray(value);
 
 /**
  * Only criterion: newable

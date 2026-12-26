@@ -1,7 +1,7 @@
+import { _isRecord, _isNil } from '@nestify-js/shared';
 import { construct, readInjected } from './context.js';
 import { ValidationError } from './errors.js';
 import { fieldMeta, getClassMetadata, getFieldMetas, updateFieldMeta } from './metadata.js';
-import { isNil, isRecord } from './utils.js';
 
 /**
  * Build a field decorator that validates the initial value.
@@ -17,7 +17,7 @@ function fieldDecorator(check: (value: unknown, name: string) => string | undefi
     return (initial: Value) => {
       const value = readInjected(metadata, cx.name, initial) as Value;
       const { optional, validateIf } = getFieldMetas(metadata).get(cx.name)!;
-      const skipped = (optional && isNil(value)) || (validateIf && !validateIf(value));
+      const skipped = (optional && _isNil(value)) || (validateIf && !validateIf(value));
       const message = skipped ? undefined : check(value, name);
       if (message !== undefined) {
         throw new ValidationError(name, message);
@@ -101,10 +101,10 @@ export function ValidateIf(condition: (value: unknown) => boolean) {
 
 /** Checks that the value is not `null` or `undefined`. */
 export function IsDefined() {
-  return rule((v) => !isNil(v), 'should not be null or undefined');
+  return rule((v) => !_isNil(v), 'should not be null or undefined');
 }
 
-const isEmptyValue = (value: unknown) => value === '' || isNil(value);
+const isEmptyValue = (value: unknown) => value === '' || _isNil(value);
 
 /** Checks that the value is not empty (`''`, `null` or `undefined`). */
 export function IsNotEmpty() {
@@ -365,7 +365,7 @@ export function IsNotIn(values: readonly unknown[]) {
 
 /** Checks that the value is a member of the enum. */
 export function IsEnum(enumObject: object) {
-  if (!isRecord(enumObject)) {
+  if (!_isRecord(enumObject)) {
     throw new Error('IsEnum decorator requires an enum object');
   }
   // Exclude reverse mappings of numeric enums, e.g. `{ 0: 'A', A: 0 }`
@@ -392,12 +392,12 @@ export function NotEquals(expected: unknown) {
 
 /** Checks that the value is a non-array object. */
 export function IsObject() {
-  return rule(isRecord, 'must be an object');
+  return rule(_isRecord, 'must be an object');
 }
 
 /** Checks that the value is a non-array object with at least one own enumerable key. */
 export function IsNotEmptyObject() {
-  return rule((v) => isRecord(v) && Object.keys(v).length > 0, 'must be a non-empty object');
+  return rule((v) => _isRecord(v) && Object.keys(v).length > 0, 'must be a non-empty object');
 }
 
 export interface ValidateNestedOptions {
@@ -423,14 +423,14 @@ export function ValidateNested(options?: ValidateNestedOptions) {
   const each = options?.each === true;
 
   return fieldDecorator((value, name) => {
-    if (isNil(value)) {
+    if (_isNil(value)) {
       return undefined;
     }
     if (each && !Array.isArray(value)) {
       return `${name} must be an array`;
     }
     for (const item of each ? (value as unknown[]) : [value]) {
-      if (!isRecord(item)) {
+      if (!_isRecord(item)) {
         return `${name} must be an object`;
       }
       revalidate(item);
