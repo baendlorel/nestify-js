@@ -1,4 +1,4 @@
-import { _metaGet, _metaSet, sym } from '@nestify-js/shared';
+import { _metaGet, _metaGetByClass, _metaSet, sym, type Constructor } from '@nestify-js/shared';
 
 export type TransformationType = 'plainToClass' | 'classToPlain';
 
@@ -51,18 +51,16 @@ export interface ExposeOptions {
   name?: string | ((obj: any) => string);
 }
 
-/** One entry of the condition array of a field. */
-export interface Condition {
-  /** Returns an error message on failure, or `undefined` when the value is valid. */
-  check?: (value: unknown, name: string) => string | undefined;
-  /** Skip the field when its value is `null` or `undefined`. */
-  optional?: boolean;
-  /** Skip the field when this returns a falsy value. */
-  when?: (value: unknown) => boolean;
-}
+/** Returns an error message on failure, or `undefined` when the value is valid. */
+export type Check = (value: unknown, name: string) => string | undefined;
 
-/** Conversion options of a field. */
+/** Everything registered on one field, stored at `[sym.validator, fieldName]`. */
 export interface FieldMeta {
+  checks?: Check[];
+  /** Skip the checks when the value is `null` or `undefined`. */
+  optional?: boolean;
+  /** Skip the checks unless all of these return a truthy value. */
+  when?: Array<(value: unknown) => boolean>;
   type?: () => unknown;
   typeEach?: boolean;
   transform?: TransformFn;
@@ -72,20 +70,24 @@ export interface FieldMeta {
   exclude?: boolean;
 }
 
-/** Build a field decorator registering a validation condition. */
-export function addCondition(condition: Condition) {
-  return <This, Value>(_: undefined, cx: ClassFieldDecoratorContext<This, Value>): void => {
-    const keys = [sym.validator, cx.name];
-    const existing = _metaGet<Condition[]>(cx, keys) ?? [];
-    // Decorators are applied bottom-up: prepend to check them from top to bottom.
-    _metaSet(cx, keys, [condition, ...existing]);
+/** Metadata of every decorated field of a class. */
+export const fieldMetas = (cls: Constructor) =>
+  _metaGetByClass<Record<PropertyKey, FieldMeta>>(cls, [sym.validator]) ?? {};
+
+/** Build a field decorator setting properties of the field metadata. */
+export function fieldMeta(values: FieldMeta) {
+  return (_: undefined, cx: ClassFieldDecoratorContext) => {
+    for (const [prop, value] of Object.entries(values)) {
+      _metaSet(cx, [sym.validator, cx.name, prop], value);
+    }
   };
 }
 
-/** Build a field decorator registering conversion options. */
-export function fieldMeta(patch: FieldMeta) {
-  return (_: undefined, cx: ClassFieldDecoratorContext) => {
-    const keys = [sym.transformer, cx.name];
-    _metaSet(cx, keys, { ..._metaGet<FieldMeta>(cx, keys), ...patch });
+/** Build a field decorator adding `item` to a list of the field metadata. */
+export function fieldList<K extends 'checks' | 'when'>(prop: K, item: NonNullable<FieldMeta[K]>[number]) {
+  return <This, Value>(_: undefined, cx: ClassFieldDecoratorContext<This, Value>): void => {
+    const keys = [sym.validator, cx.name, prop];
+    // Decorators are applied bottom-up: prepend to keep the items from top to bottom.
+    _metaSet(cx, keys, [item, ...(_metaGet<unknown[]>(cx, keys) ?? [])]);
   };
 }

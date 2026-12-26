@@ -456,6 +456,10 @@ class RolesGuard extends NestifyGuard {
 - `setClassMetadata(context, key, value)` / `setMethodMetadata(context, key, value)` — 在自定义 Stage 3 装饰器实现中写入元数据。
 - `SymbolMetadata` — 底层的 Stage 3 metadata symbol，供高级用法使用；一般优先用上面的工具函数。
 
+### 不要继承带装饰器的类
+
+为了简化，元数据没有对子类覆盖父类做处理：子类上的装饰器会写进和父类共享的对象，父类也会跟着变。请不要继承带装饰器的类（控制器、服务、模块、DTO）。继承 `NestifyGuard` 等不带装饰器的中间件基类不受影响。
+
 ## 应用启动
 
 ### `nestify(rootModule, options?)`（推荐）

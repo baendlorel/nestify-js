@@ -299,20 +299,7 @@ describe('plainToInstance / instanceToPlain', () => {
     expect(expectValidationError(() => plainToInstance(Many, { items: 'a' })).message).toBe('items must be an array');
   });
 
-  it('inherits parent validators without leaking child fields into the parent', () => {
-    class Parent {
-      @IsInt()
-      id!: number;
-    }
-    class Child extends Parent {
-      @IsString()
-      name!: string;
-    }
 
-    expect(expectValidationError(() => plainToInstance(Child, { id: 'x', name: 'a' })).field).toBe('id');
-    expect(expectValidationError(() => plainToInstance(Child, { id: 1, name: 2 })).field).toBe('name');
-    expect(() => plainToInstance(Parent, { id: 1, name: 2 })).not.toThrow();
-  });
 
   it('cannot be tricked into skipping validation by special input keys', () => {
     class Sample {

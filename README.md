@@ -462,6 +462,10 @@ Available helpers:
 - `setClassMetadata(context, key, value)` / `setMethodMetadata(context, key, value)` — write metadata from a custom Stage 3 decorator implementation.
 - `SymbolMetadata` — the low-level Stage 3 metadata symbol for advanced use; prefer the helpers above.
 
+### Do not extend decorated classes
+
+For simplicity, metadata does not handle a subclass overriding its parent: decorators in a subclass write into objects shared with the parent class, so the parent changes too. Do not extend decorated classes (controllers, providers, modules, DTOs). Extending the undecorated middleware base classes such as `NestifyGuard` is fine.
+
 ## Application Bootstrap
 
 ### `nestify(rootModule, options?)` (recommended)

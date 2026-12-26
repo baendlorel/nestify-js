@@ -43,14 +43,9 @@ export namespace sym {
   export const injection = Symbol('injection');
 
   /**
-   * Stores the validation conditions of each field, set by `@nestify-js/validator`.
+   * Stores the validation and conversion metadata of each field, set by `@nestify-js/validator`.
    */
   export const validator = Symbol('validator');
-
-  /**
-   * Stores the plain <-> class conversion options of each field, set by `@nestify-js/validator`.
-   */
-  export const transformer = Symbol('transformer');
 
   export namespace route {
     /**

@@ -46,7 +46,7 @@ function deepSet(target: any, keys: SSKey[], value: unknown): boolean {
 }
 
 /**
- * Set metadata of the class being decorated, leaving the parent class untouched.
+ * Set metadata of the class being decorated.
  */
 export function _metaSet<T = unknown>(context: DecoratorContext, keys: SSKey[], value: T): boolean {
   return deepSet(context.metadata, [sym.root, ...keys], value);

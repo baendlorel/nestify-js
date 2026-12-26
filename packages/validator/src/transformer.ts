@@ -1,6 +1,7 @@
-import { _isNil, _isRecord, _metaGetByClass, sym } from '@nestify-js/shared';
+import { _isNil, _isRecord } from '@nestify-js/shared';
 import {
   fieldMeta,
+  fieldMetas,
   type ExposeOptions,
   type FieldMeta,
   type TransformationType,
@@ -81,10 +82,6 @@ export function Exclude() {
   return fieldMeta({ exclude: true });
 }
 
-/** Conversion options of every field of a class. */
-const fieldMetas = (cls: new (...args: any[]) => unknown) =>
-  _metaGetByClass<Record<PropertyKey, FieldMeta>>(cls, [sym.transformer]) ?? {};
-
 function exposedKey(meta: FieldMeta | undefined, key: PropertyKey, obj: object): PropertyKey {
   const name = meta?.exposeName;
   if (typeof name !== 'function') {
@@ -139,12 +136,10 @@ function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, option
   }
 
   const metas = fieldMetas(cls);
-  const conditions = _metaGetByClass<object>(cls, [sym.validator]) ?? {};
-  const fields = new Set([...Reflect.ownKeys(conditions), ...Reflect.ownKeys(metas)]);
   const consumed = new Set<PropertyKey>();
   const instance = new cls() as object;
 
-  for (const key of fields) {
+  for (const key of Reflect.ownKeys(metas)) {
     const meta = metas[key];
     const sourceKey = exposedKey(meta, key, plain);
     if (!Object.hasOwn(plain, sourceKey)) {
@@ -152,7 +147,7 @@ function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, option
     }
     consumed.add(sourceKey);
 
-    const value = meta?.type ? convertTyped(meta, plain[sourceKey], options) : plain[sourceKey];
+    const value = meta.type ? convertTyped(meta, plain[sourceKey], options) : plain[sourceKey];
     const transform = activeTransform(meta, 'plainToClass', options);
     // Unlike assignment, `Reflect.set` does not throw on read-only properties.
     Reflect.set(
@@ -167,7 +162,7 @@ function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, option
   if (!options.excludeExtraneousValues) {
     for (const key of Reflect.ownKeys(plain)) {
       // Assigning `__proto__` would replace the prototype and with it the validation rules.
-      if (!consumed.has(key) && !fields.has(key) && key !== '__proto__') {
+      if (!consumed.has(key) && !Object.hasOwn(metas, key) && key !== '__proto__') {
         Reflect.set(instance, key, plain[key]);
       }
     }

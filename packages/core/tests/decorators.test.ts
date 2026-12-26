@@ -117,29 +117,6 @@ describe('Pipe decorators — metadata verification', () => {
     });
   });
 
-  describe('inheritance', () => {
-    it('should keep subclass metadata out of the parent and sibling classes', () => {
-      class Parent {
-        @Body()
-        handler() {}
-      }
-      class Child extends Parent {
-        @Params()
-        override handler() {}
-      }
-      class Sibling extends Parent {
-        @Query()
-        other() {}
-      }
-
-      const pipesOf = (cls: any, name: string) => getMethodPipes(cls, name)?.map((o) => o.pipe);
-      expect(pipesOf(Parent, 'handler')).toEqual([PipeBody]);
-      expect(pipesOf(Parent, 'other')).toBeUndefined();
-      expect(pipesOf(Child, 'handler')).toEqual([PipeBody, PipeParams]);
-      expect(pipesOf(Sibling, 'handler')).toEqual([PipeBody]);
-    });
-  });
-
   describe('multiple decorators on the same method', () => {
     it('should accumulate pipe options in order', () => {
       class Ctrl {

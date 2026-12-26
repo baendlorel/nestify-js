@@ -1,9 +1,9 @@
 import { _isRecord, _isNil } from '@nestify-js/shared';
 import { ValidationError } from './errors.js';
-import { addCondition, type Condition } from './metadata.js';
+import { fieldList, fieldMeta, type Check } from './metadata.js';
 import { validate } from './validate.js';
 
-const fieldDecorator = (check: NonNullable<Condition['check']>) => addCondition({ check });
+const fieldDecorator = (check: Check) => fieldList('checks', check);
 
 /** A validator failing with `${field} ${message}`. */
 function rule(test: (value: unknown) => boolean, message: string) {
@@ -63,7 +63,7 @@ export function Validate(fn: (value: unknown) => any, message?: string) {
  * Works regardless of decorator order.
  */
 export function IsOptional() {
-  return addCondition({ optional: true });
+  return fieldMeta({ optional: true });
 }
 
 /**
@@ -74,7 +74,7 @@ export function ValidateIf(condition: (value: unknown) => boolean) {
   if (typeof condition !== 'function') {
     throw new Error('ValidateIf decorator requires a function');
   }
-  return addCondition({ when: condition });
+  return fieldList('when', condition);
 }
 
 /** Checks that the value is not `null` or `undefined`. */
