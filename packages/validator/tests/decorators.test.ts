@@ -11,6 +11,7 @@ import {
   IsAlphanumeric,
   IsArray,
   IsBoolean,
+  IsBooleanString,
   IsDate,
   IsDateString,
   IsDefined,
@@ -45,6 +46,8 @@ import {
   Validate,
   validate,
   ValidationError,
+  ValidateNested,
+  type ValidationArguments,
 } from '../src/index.js';
 
 function validated<T extends object>(instance: T): T {
@@ -85,7 +88,7 @@ describe('@nestify-js/validator decorators', () => {
             throw new Error('must be a number');
           }
         },
-        'custom failure',
+        { message: 'custom failure' },
       )
       b: number = 1;
     }
@@ -97,7 +100,7 @@ describe('@nestify-js/validator decorators', () => {
         () => {
           throw new Error('must be a number');
         },
-        'custom failure',
+        { message: 'custom failure' },
       )
       b = 1;
     }
@@ -583,6 +586,102 @@ describe('@nestify-js/validator decorators', () => {
       value = 'x';
     }
     expect(expectValidationError(() => new BadEmpty()).field).toBe('value');
+  });
+
+  it('accepts ValidationOptions in every decorator', () => {
+    const o = { message: 'custom', context: 'ctx' };
+    const failing = [
+      [Validate(() => false, o), 1],
+      [IsDefined(o), undefined],
+      [IsNotEmpty(o), ''],
+      [IsEmpty(o), 'x'],
+      [IsBoolean(o), 1],
+      [IsNumber(o), '1'],
+      [IsInt(o), 1.5],
+      [Min(1, o), 0],
+      [Max(1, o), 2],
+      [IsPositive(o), 0],
+      [IsNegative(o), 0],
+      [IsPort(o), -1],
+      [IsString(o), 1],
+      [Length(2, 3, o), 'a'],
+      [MinLength(2, o), 'a'],
+      [MaxLength(1, o), 'ab'],
+      [IsEmail(o), 'a'],
+      [IsUrl(o), 'a'],
+      [IsUUID('4', o), 'a'],
+      [Matches(/a/, undefined, o), 'b'],
+      [IsAlpha(o), '1'],
+      [IsAlphanumeric(o), '-'],
+      [IsNumberString(o), 'a'],
+      [IsUppercase(o), 'a'],
+      [IsLowercase(o), 'A'],
+      [IsJSON(o), '{'],
+      [IsBooleanString(o), 'yes'],
+      [IsDate(o), 'a'],
+      [IsDateString(o), 'a'],
+      [IsIn([1], o), 2],
+      [IsNotIn([1], o), 1],
+      [IsEnum({ A: 'a' }, o), 'b'],
+      [Equals(1, o), 2],
+      [NotEquals(1, o), 1],
+      [IsObject(o), 1],
+      [IsNotEmptyObject(o), {}],
+      [ValidateNested(o), 1],
+      [IsArray(o), 1],
+      [ArrayMinSize(1, o), []],
+      [ArrayMaxSize(0, o), [1]],
+      [ArrayNotEmpty(o), []],
+      [ArrayContains(1, o), []],
+      [ArrayNotContains(1, o), [1]],
+      [ArrayUnique(undefined, o), [1, 1]],
+    ] as const;
+
+    for (const [decorator, input] of failing) {
+      class Dto {
+        @decorator
+        value: unknown = input;
+      }
+      const error = expectValidationError(() => new Dto());
+      expect([error.message, error.context]).toEqual(['custom', 'ctx']);
+    }
+  });
+
+  it('substitutes placeholders and passes arguments to message functions', () => {
+    class Placeholders {
+      @Min(10, { message: '$target.$property=$value must be at least $constraint1' })
+      age = 3;
+    }
+    expect(expectValidationError(() => new Placeholders()).message).toBe('Placeholders.age=3 must be at least 10');
+
+    let received: ValidationArguments | undefined;
+    class FromFunction {
+      @IsIn(['a', 'b'], {
+        message: (args) => {
+          received = args;
+          return 'one of $constraint1';
+        },
+      })
+      v = 'c';
+    }
+    expect(expectValidationError(() => new FromFunction()).message).toBe('one of a, b');
+    expect(received).toMatchObject({ value: 'c', property: 'v', targetName: 'FromFunction', constraints: [['a', 'b']] });
+    expect(received!.object).toBeInstanceOf(FromFunction);
+  });
+
+  it('checks the items of arrays, sets and maps with each, and other values themselves', () => {
+    class Tags {
+      @IsString({ each: true })
+      tags: unknown;
+    }
+    const tagsOf = (tags: unknown) => Object.assign(new Tags(), { tags });
+
+    for (const tags of [['a'], new Set(['a']), new Map([[1, 'a']]), 'a', []]) {
+      expect(() => validate(tagsOf(tags))).not.toThrow();
+    }
+    for (const tags of [['a', 1], new Set([1]), new Map([['a', 1]]), 1]) {
+      expect(expectValidationError(() => tagsOf(tags)).message).toBe('each value in tags must be a string');
+    }
   });
 
   it('skips validation for optional nullish values regardless of decorator order', () => {

@@ -279,7 +279,7 @@ describe('plainToInstance / instanceToPlain', () => {
     expect(plainToInstance(Wrapper, { item: { item_name: 'a' } }).item.name).toBe('a!');
   });
 
-  it('honors @ValidateIf and rejects array / non-array mismatches in @ValidateNested', () => {
+  it('honors @ValidateIf and @ValidateNested with and without each', () => {
     class Skipped {
       @ValidateIf(() => false)
       @ValidateNested()
@@ -296,7 +296,13 @@ describe('plainToInstance / instanceToPlain', () => {
 
     expect(plainToInstance(Skipped, { item: 1 }).item).toBe(1);
     expect(expectValidationError(() => plainToInstance(Single, { item: [] })).message).toBe('item must be an object');
-    expect(expectValidationError(() => plainToInstance(Many, { items: 'a' })).message).toBe('items must be an array');
+    for (const items of ['a', [null]]) {
+      expect(expectValidationError(() => plainToInstance(Many, { items })).message).toBe(
+        'each value in items must be an object',
+      );
+    }
+    expect(() => plainToInstance(Many, { items: {} })).not.toThrow();
+    expect(() => plainToInstance(Many, {})).not.toThrow();
   });
 
 

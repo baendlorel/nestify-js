@@ -51,12 +51,41 @@ export interface ExposeOptions {
   name?: string | ((obj: any) => string);
 }
 
+export interface ValidationArguments {
+  /** The value of the property, also when `each` checks its items. */
+  value: any;
+  property: string;
+  /** Class name of `object`. */
+  targetName: string;
+  object: object;
+  /** Values the decorator was configured with, e.g. `[n]` for `@Min(n)`. */
+  constraints: unknown[];
+}
+
+export interface ValidationOptions {
+  /** Check every item of an array, `Set` or `Map`. Other values are checked themselves. */
+  each?: boolean;
+  /** Replaces the default message. `$value`, `$property`, `$target` and `$constraint1`... are substituted. */
+  message?: string | ((args: ValidationArguments) => string);
+  /** Passed through to `ValidationError.context`. */
+  context?: any;
+}
+
 /** Returns an error message on failure, or `undefined` when the value is valid. */
 export type Check = (value: unknown, name: string) => string | undefined;
 
+/** One validation decorator of a field. */
+export interface Rule {
+  check: Check;
+  options?: ValidationOptions;
+  constraints?: unknown[];
+  /** Pass `null` / `undefined` without running the check. */
+  allowNil?: boolean;
+}
+
 /** Everything registered on one field, stored at `[sym.validator, fieldName]`. */
 export interface FieldMeta {
-  checks?: Check[];
+  checks?: Rule[];
   /** Skip the checks when the value is `null` or `undefined`. */
   optional?: boolean;
   /** Skip the checks unless all of these return a truthy value. */
