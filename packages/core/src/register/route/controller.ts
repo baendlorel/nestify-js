@@ -18,7 +18,8 @@ import { createGuard } from './middlewares/guard.js';
 import { createFilter } from './middlewares/filter.js';
 import { createPipe } from './middlewares/pipe.js';
 import { createInterceptor } from './middlewares/interceptor.js';
-import { compileArgsPlan } from './args.js';
+import { compileArgs } from './args.js';
+import { PipeFile } from '@core/multipart/pipes/file.pipe.js';
 
 function concatRoute(...routes: string[][]): string {
   const flatRoutes = routes
@@ -77,16 +78,17 @@ export function registerController(app: NestifyInstance, controller: Constructor
     const pipes = getPipes(field);
     const pipe = createPipe(app, pipes);
 
-    // Compile @Args plan once at registration time.
+    // Compile @Args once at registration time.
     const argsMeta = routeConfig[sym.route.args];
-    const argsPlan = argsMeta ? compileArgsPlan(argsMeta) : undefined;
+    const resolveArgs = argsMeta && compileArgs(argsMeta);
+    const hasUpload = pipes.some((option) => option.pipe === PipeFile);
 
     const firstMethodPipe = metaGetFirstMethodPipe(controller, field);
     const firstMethodPipeSchema = firstMethodPipe?.schema;
     const description = routeConfig[sym.route.description];
     const schema = firstMethodPipeSchema || description ? { ...firstMethodPipeSchema, ...description } : undefined;
 
-    const handler = createHandler(controller, origin, { interceptor, guard, filter, pipe }, argsPlan);
+    const handler = createHandler(controller, origin, { interceptor, guard, filter, pipe }, resolveArgs, hasUpload);
 
     app.log.debug(`Register - ${url} (${method.toUpperCase()})`);
 

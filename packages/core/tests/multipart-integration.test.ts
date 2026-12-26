@@ -1,6 +1,19 @@
 import multipart from '@fastify/multipart';
+import type { FastifyRequest } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { Controller, File, Files, Module, PipeFile, Post, nestify, type MultipartFile } from '@core/index.js';
+import { IsInt, Type } from '@nestify-js/validator';
+import {
+  Args,
+  Controller,
+  File,
+  Files,
+  Module,
+  Params,
+  PipeFile,
+  Post,
+  nestify,
+  type MultipartFile,
+} from '@core/index.js';
 
 const payload = (content: string) =>
   `--boundary\r\nContent-Disposition: form-data; name="file"; filename="test.txt"\r\nContent-Type: text/plain\r\n\r\n${content}\r\n--boundary--\r\n`;
@@ -85,6 +98,50 @@ describe('multipart file size limits', () => {
       });
       expect(response.statusCode).toBe(413);
       expect(response.json().message).toContain('count limits');
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('uploads combined with argument decorators', () => {
+  class IdDto {
+    @Type(() => Number)
+    @IsInt()
+    id!: number;
+  }
+
+  @Controller()
+  class ControllerClass {
+    @Post('sugar/:id')
+    @Params(IdDto)
+    @File()
+    async sugar(params: IdDto, file: MultipartFile, req: FastifyRequest) {
+      return { id: params.id, size: (await file.toBuffer()).length, url: req.url };
+    }
+
+    @Post('args/:id')
+    @Args({ params: IdDto })
+    @Files()
+    args({ params }: { params: IdDto }, files: MultipartFile[], req: FastifyRequest) {
+      return { id: params.id, size: files.length, url: req.url };
+    }
+  }
+  @Module({ controllers: [ControllerClass], providers: [PipeFile] })
+  class App {}
+
+  it('passes the upload between the arguments and the request', async () => {
+    const app = await nestify(App, { plugins: [[multipart, {}]] });
+    try {
+      const request = (url: string) =>
+        app.inject({
+          method: 'POST',
+          url,
+          headers: { 'content-type': 'multipart/form-data; boundary=boundary' },
+          payload: payload('ab'),
+        });
+      expect((await request('/sugar/7')).json()).toEqual({ id: 7, size: 2, url: '/sugar/7' });
+      expect((await request('/args/7')).json()).toEqual({ id: 7, size: 1, url: '/args/7' });
     } finally {
       await app.close();
     }

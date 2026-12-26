@@ -16,12 +16,26 @@ pnpm add nestify-js
 
 ## 快速上手
 
+请求用 DTO 类校验，相应的校验装饰器来自 `@nestify-js/validator`（`pnpm add @nestify-js/validator`）。
+
 ```typescript
 import {
   Module, Controller, Injectable, Inject,
   Get, Post, Body, Params,
   nestify,
 } from 'nestify-js';
+import { IsInt, IsString, Type } from '@nestify-js/validator';
+
+class IdDto {
+  @Type(() => Number) // 路径参数是字符串
+  @IsInt()
+  id!: number;
+}
+
+class CreateUserDto {
+  @IsString()
+  name!: string;
+}
 
 @Injectable()
 class UserService {
@@ -49,14 +63,14 @@ class UserController {
   }
 
   @Get('/:id')
-  @Params({ type: 'object', properties: { id: { type: 'number' } }, required: ['id'] })
-  getUser(params: { id: number }) {
+  @Params(IdDto)
+  getUser(params: IdDto) {
     return this.userService.getUsers().find((u) => u.id === params.id);
   }
 
   @Post('/')
-  @Body({ type: 'object', properties: { name: { type: 'string' } }, required: ['name'] })
-  createUser(body: { name: string }) {
+  @Body(CreateUserDto)
+  createUser(body: CreateUserDto) {
     return this.userService.createUser(body);
   }
 }
@@ -101,15 +115,56 @@ class UserController {
 }
 ```
 
+### 处理方法参数
+
+没有参数装饰器（也没有管道）时，处理方法收到 `(request, reply)`。`@Args` 把你要的值放在它们前面：`(args, request, reply)`。
+
+```typescript
+const createArgs = {
+  params: IdDto,
+  body: CreateUserDto,
+  query: true,
+  token: (request) => request.headers['x-token'],
+} satisfies ArgsSpec;
+
+@Controller('/teams')
+class TeamController {
+  @Post('/:id/users')
+  @Args(createArgs)
+  createUser({ params, body, query, token }: ArgsOf<typeof createArgs>) {
+    return { teamId: params.id, name: body.name, query, token };
+  }
+}
+```
+
+| 来源                        | 取到的值                             | 可用的 key                |
+| --------------------------- | ------------------------------------ | ------------------------- |
+| `true`                      | 原始的请求部分                       | `body`、`params`、`query` |
+| DTO 类                      | 转换并校验后的实例；校验失败返回 400 | `body`、`params`、`query` |
+| `(request, reply) => value` | 函数的返回值（可以是异步的）         | 任意                      |
+
+DTO 类至少要有一个校验装饰器。无效的 spec 在类定义时就会报错。
+
+`@Body`、`@Params`、`@Query` 是单个 key 的简写，直接传值本身：`(value, request, reply)`。来源默认为 `true`。
+
+```typescript
+@Get('/')
+@Query()
+getUsers(query: unknown) {
+  return { query };
+}
+```
+
+每个方法只用一个这类装饰器；如果写了多个，最上面的生效。
+
 ### 路由 schema
 
 路由上的一切都由装饰器与管道决定，不提供直接传 Fastify 路由选项的入口。
 
-- 请求 schema 写在内置管道上：`@Body({ schema })`、`@Params({ schema })`、`@Query({ schema })`，
-  或 `@UsePipes({ pipe, schema })`。
+- DTO 类只校验请求，不会写入路由 schema。
+- `@UsePipes({ pipe, schema })` 会把第一个带 `schema` 的方法级管道的 schema 转发到 Fastify 路由，用于 Swagger 与响应序列化。Fastify 不会用它校验请求；管道在第三个参数里收到它。
 - `@BodyLimit(bytes)` 设置**单个路由**的请求体大小上限（不写则用服务器级 `bodyLimit`）。
 - `@Description({ summary, description, tags })` 给路由 schema 补充 OpenAPI 信息。
-- 第一个带 `schema` 的管道会连同描述一起转发到 Fastify 路由，所以 Swagger 与响应序列化照常工作。
 
 ```typescript
 @Controller('/files')
@@ -117,8 +172,8 @@ class FileController {
   @Post('/upload')
   @BodyLimit(10 * 1024 * 1024)                     // ← 这个路由允许 10MB
   @Description({ summary: '上传文件', tags: ['files'] })
-  @Body({ type: 'object', required: ['name'] })     // ← 校验 + 路由 schema
-  uploadFile(body: { name: string }) {
+  @Body(UploadDto)                                 // ← 校验
+  uploadFile(body: UploadDto) {
     return { uploaded: true };
   }
 }
@@ -246,11 +301,7 @@ class ApiController {
 
 ### Pipe（管道）
 
-管道负责校验和转换输入数据；每个管道的返回值会成为下一个管道的 `input`。校验基于 Fastify 的 `validatorCompiler`。
-
-Nestify 路由的请求校验由管道执行，发生在守卫和拦截器进入阶段之后，而不是 Fastify 路由校验阶段。校验失败交给 Nestify 过滤器。内置管道使用应用当前的 `validatorCompiler`；不可用时，使用支持 Fastify 共享 schema 的独立默认 JSON Schema 编译器。独立编译器不会继承 Fastify 的自定义 Ajv 配置；如需确保使用自定义配置，请调用 `fastify.setValidatorCompiler`。编译器和校验器按应用隔离。
-
-请求 schema 必须由对应的内置管道负责：使用 `@Body`、`@Params`、`@Query`，或在 `@UsePipes` 中使用 `PipeBody`、`PipeParams`、`PipeQuery`。管道 schema 中不属于该管道的请求部分（包括 headers）会在注册时明确报错，不会被静默忽略。自定义校验请自行实现管道并处理请求数据。响应 schema 仍可用于序列化。
+管道负责校验和转换输入数据；每个管道的返回值会成为下一个管道的 `input`。管道在守卫和拦截器进入阶段之后执行，抛出的错误交给 Nestify 过滤器。Fastify 自带的路由校验已关闭：拿到 `schema` 的管道需要自己负责检查。请求校验通常用 DTO 配合[参数装饰器](#处理方法参数)就够了。
 
 ```typescript
 @Pipe()
@@ -271,42 +322,27 @@ class UserController {
 }
 ```
 
-**内置管道**从 `request` 对象中提取数据并传给处理方法。它们已被自动注册，直接使用装饰器即可：
+没有参数装饰器时，最后一个管道返回的数组会展开为处理方法的参数：
 
 ```typescript
+@Pipe()
+class ClientIpPipe extends NestifyPipe {
+  transform(context: ExecutionContext, input: any[]) {
+    return [...input, context.switchToHttp().getRequest().ip];
+  }
+}
+
 @Controller('/users')
 class UserController {
-  @Post('/')
-  @Body({ type: 'object', required: ['name', 'email'] }) // schema 同时用于 swagger
-  createUser(body: any) {
-    return { user: body };        // 处理方法收到 request.body
-  }
-
-  @Get('/')
-  @Query({ type: 'object' })
-  getUsers(query: any) {
-    return { query };             // 处理方法收到 request.query
-  }
-
-  @Get('/:id')
-  @Params({ type: 'object', required: ['id'] })
-  getUser(params: any) {
-    return { id: params.id };     // 处理方法收到 request.params
-  }
-
   @Get('/ip')
+  @UsePipes(ClientIpPipe) // 需要在某个模块的 `providers` 中注册
   getIp(ip: string) {
-    return { ip };                // @Ip：处理方法收到 request.ip
-  }
-
-  @Post('/raw')
-  handleRaw(raw: any) {
-    return { received: true };    // @Raw：处理方法收到 request.raw
+    return { ip };
   }
 }
 ```
 
-> **注意**：`@Body` / `@Query` / `@Params` / `@Ip` / `@Raw` 会忽略前一个管道的返回值，强制从 `request` 对象取值。如果需要链式管道，请把它们放在最后，或者在自定义管道里自己处理数据。
+使用 [`@Args` / `@Body` / `@Params` / `@Query`](#处理方法参数) 时，管道仍会先执行，但返回值会被忽略，[上传路由](#文件上传)除外。
 
 ### Filter（异常过滤器）
 
@@ -362,6 +398,17 @@ class AppModule {}
 ## 文件上传
 
 `@File` 和 `@Files` 会在调用处理方法前将上传文件读入内存，以检测大小限制；文件超限时返回 413。提供的 `file` 流从缓冲内容读取，请根据配置的限制评估内存占用。
+
+单独使用时，处理方法只收到上传的文件。与参数装饰器组合时，文件排在第二位：
+
+```typescript
+@Post('/:id/avatar')
+@Params(IdDto)
+@File()
+uploadAvatar(params: IdDto, file: MultipartFile, request: FastifyRequest, reply: FastifyReply) {
+  return { id: params.id, filename: file.filename };
+}
+```
 
 ## 定时任务（Cron）
 
@@ -487,7 +534,7 @@ const app = await nestify(AppModule, {
 | `plugins`                           | `readonly [plugin, options?][]`            | 在模块应用之前注册的 fastify 插件                                                                    |
 | `listen`                            | `boolean \| Partial<FastifyListenOptions>` | 所有模块注册完成后开始监听；`true` 时使用 `PORT` / `HOST` 环境变量（默认 3000 / 0.0.0.0）            |
 | `allowCrossModuleCircularReference` | `boolean`                                  | 必须设为 `true` 才允许**跨模块**循环依赖（同模块内的始终允许）。`@default false`                     |
-| `registerGlobalMiddlewares`         | `ProviderOptions[]`                        | 只实例化注册、不全局生效的中间件（内置管道会自动前置）                                                |
+| `registerGlobalMiddlewares`         | `ProviderOptions[]`                        | 只实例化注册、不全局生效的中间件（内置的 `ThrottleGuard` 会自动前置）                                                |
 | `useGlobalGuards`                   | `ProviderOptions[]`                        | 全局生效，按数组顺序：全局 → 控制器 → 方法                                                           |
 | `useGlobalInterceptors`             | `ProviderOptions[]`                        | 全局生效，按数组顺序：全局 → 控制器 → 方法 → 控制器 → 全局                                           |
 | `useGlobalPipes`                    | `ProviderOptions[]`                        | 全局生效，按数组顺序：全局 → 控制器 → 方法                                                           |

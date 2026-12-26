@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Body, Params, Query, Args } from '@core/index.js';
 import { sym } from '@nestify-js/shared';
+import { IsString } from '@nestify-js/validator';
 import { metaGet } from '@core/register/meta.js';
 import type { ArgsMeta } from '@core/types/index.js';
 
@@ -90,5 +91,42 @@ describe('@Args / @Body / @Params / @Query metadata', () => {
       }
       return Ctrl;
     }).toThrow(/must be true, a DTO class, or a function/);
+  });
+
+  it('unwrap sugar validates its source like @Args', () => {
+    expect(() => {
+      class Ctrl {
+        @Body(123 as any)
+        handler() {}
+      }
+      return Ctrl;
+    }).toThrow(/must be true, a DTO class, or a function/);
+  });
+
+  it('@Args rejects a DTO class on a non-reserved key', () => {
+    class Dto {
+      @IsString()
+      name!: string;
+    }
+    expect(() => {
+      class Ctrl {
+        @Args({ custom: Dto })
+        handler() {}
+      }
+      return Ctrl;
+    }).toThrow(/reserved keys/);
+  });
+
+  it('rejects a DTO class without validator decorators', () => {
+    class Dto {
+      name!: string;
+    }
+    expect(() => {
+      class Ctrl {
+        @Body(Dto)
+        handler() {}
+      }
+      return Ctrl;
+    }).toThrow(/'Dto' for 'body' has no validator decorators/);
   });
 });

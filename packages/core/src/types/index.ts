@@ -1,3 +1,4 @@
+import type { ArgsSpec, ReservedArgKey } from '@core/decorators/router/args.js';
 import type { SSKey } from '@nestify-js/shared';
 import { sym } from '@nestify-js/shared';
 
@@ -24,9 +25,9 @@ export interface RouteDescription {
 
 /** Metadata stored by `@Args` / `@Body` / `@Params` / `@Query`. */
 export interface ArgsMeta {
-  spec: Record<string, unknown>;
+  spec: ArgsSpec;
   /** When set, the handler receives the single unwrapped value instead of the args object. */
-  unwrap?: string;
+  unwrap?: ReservedArgKey;
 }
 
 export interface RouteConfig {

@@ -1,14 +1,13 @@
 import type { AnyFunction, Constructor } from '@core/types/primitives.js';
 import type { FilterTask, GuardTask, InterceptorTask, PipeTask } from '@core/types/middleware.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { ArgsResolver } from './args.js';
 
 import { TaskifyAsync } from 'serial-task';
 import { expectArray } from '@core/asserts/index.js';
 import { ExecutionContext } from '@core/common/execution-context.js';
 import { NestifyInterceptorNextHandler } from '@core/decorators/middlewares/interceptor.js';
 import { runReverseInterceptors } from './middlewares/interceptor.js';
-import type { ArgsPlan } from './args.js';
-import { resolveArgs } from './args.js';
 
 interface MiddlewareGroup {
   guard: TaskifyAsync<GuardTask>;
@@ -21,7 +20,8 @@ export function createHandler(
   controller: Constructor,
   method: AnyFunction,
   middlewares: MiddlewareGroup,
-  argsPlan?: ArgsPlan,
+  resolveArgs?: ArgsResolver,
+  hasUpload = false,
 ) {
   const { guard, interceptor, pipe, filter } = middlewares;
   return async function (request: FastifyRequest, reply: FastifyReply) {
@@ -38,20 +38,16 @@ export function createHandler(
 
       // Pipes (custom pipes still run for side effects / request mutation)
       const piped = await pipe(context, [], {});
-
-      let callArgs: any[];
-      if (argsPlan) {
-        // @Args / @Body / @Params / @Query: resolve from request, ignore pipe return values.
-        const argsObj = await resolveArgs(argsPlan, request, reply);
-        callArgs = argsPlan.unwrap ? [argsObj[argsPlan.unwrap], request, reply] : [argsObj, request, reply];
-      } else if (piped.trivial) {
-        // No args decorator, no pipes: legacy (request, reply)
-        callArgs = [request, reply];
-      } else {
-        // Custom pipes without @Args: pipe return value determines handler args.
+      // With @Args, the pipe output is ignored unless it carries uploaded files.
+      let pipeArgs: any[] | undefined;
+      if (!piped.trivial && (!resolveArgs || hasUpload)) {
         expectArray(piped.value, `Pipe must return an array, but got: ${String(piped)}`);
-        callArgs = piped.value;
+        pipeArgs = piped.value;
       }
+
+      const callArgs = resolveArgs
+        ? [await resolveArgs(request, reply), ...(pipeArgs ?? []), request, reply]
+        : (pipeArgs ?? [request, reply]);
 
       // Controller method + interceptor leave
       const result = await method(...callArgs);

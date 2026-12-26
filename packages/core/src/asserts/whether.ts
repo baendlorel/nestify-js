@@ -52,6 +52,11 @@ export function likeModule(target: unknown): target is Constructor {
 /**
  * Check whether the target is a promise like(thenable) value
  */
+/** `true` for `class` syntax only, unlike `_isConstructable` which also accepts `function` functions. */
+export function isClass(target: unknown): target is Constructor {
+  return typeof target === 'function' && _fnToString.call(target).startsWith('class');
+}
+
 export function isThenable(target: unknown): target is PromiseLike<unknown> {
   return typeof (target as { then?: unknown } | null | undefined)?.then === 'function';
 }

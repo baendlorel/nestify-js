@@ -20,12 +20,26 @@ pnpm add nestify-js
 
 ## Quick Start
 
+Requests are validated with DTO classes, whose decorators come from `@nestify-js/validator` (`pnpm add @nestify-js/validator`).
+
 ```typescript
 import {
   Module, Controller, Injectable, Inject,
   Get, Post, Body, Params,
   nestify,
 } from 'nestify-js';
+import { IsInt, IsString, Type } from '@nestify-js/validator';
+
+class IdDto {
+  @Type(() => Number) // path params are strings
+  @IsInt()
+  id!: number;
+}
+
+class CreateUserDto {
+  @IsString()
+  name!: string;
+}
 
 @Injectable()
 class UserService {
@@ -53,14 +67,14 @@ class UserController {
   }
 
   @Get('/:id')
-  @Params({ type: 'object', properties: { id: { type: 'number' } }, required: ['id'] })
-  getUser(params: { id: number }) {
+  @Params(IdDto)
+  getUser(params: IdDto) {
     return this.userService.getUsers().find((u) => u.id === params.id);
   }
 
   @Post('/')
-  @Body({ type: 'object', properties: { name: { type: 'string' } }, required: ['name'] })
-  createUser(body: { name: string }) {
+  @Body(CreateUserDto)
+  createUser(body: CreateUserDto) {
     return this.userService.createUser(body);
   }
 }
@@ -105,17 +119,59 @@ class UserController {
 }
 ```
 
+### Handler Arguments
+
+Without an argument decorator (or a pipe) a handler receives `(request, reply)`. `@Args` puts the values you ask for in front of them: `(args, request, reply)`.
+
+```typescript
+const createArgs = {
+  params: IdDto,
+  body: CreateUserDto,
+  query: true,
+  token: (request) => request.headers['x-token'],
+} satisfies ArgsSpec;
+
+@Controller('/teams')
+class TeamController {
+  @Post('/:id/users')
+  @Args(createArgs)
+  createUser({ params, body, query, token }: ArgsOf<typeof createArgs>) {
+    return { teamId: params.id, name: body.name, query, token };
+  }
+}
+```
+
+| Source                      | Value                                                         | Allowed keys              |
+| --------------------------- | ------------------------------------------------------------- | ------------------------- |
+| `true`                      | the raw request part                                          | `body`, `params`, `query` |
+| DTO class                   | converted and validated instance; a failure responds with 400 | `body`, `params`, `query` |
+| `(request, reply) => value` | whatever the function returns (may be async)                  | any                       |
+
+A DTO class needs at least one validator decorator. Invalid specs are rejected when the class is defined.
+
+`@Body`, `@Params` and `@Query` are shortcuts for a single key that pass the value itself: `(value, request, reply)`. Their source defaults to `true`.
+
+```typescript
+@Get('/')
+@Query()
+getUsers(query: unknown) {
+  return { query };
+}
+```
+
+Use one of these decorators per method; if there are several, the topmost wins.
+
 ### Route Schema
 
 Everything about a route comes from decorators and pipes; there is no way to pass raw Fastify route
 options.
 
-- Request schemas live on the built-in pipes: `@Body({ schema })`, `@Params({ schema })`,
-  `@Query({ schema })`, or `@UsePipes({ pipe, schema })`.
+- DTO classes validate requests but add nothing to the route schema.
+- `@UsePipes({ pipe, schema })` forwards the schema of the first method-level pipe carrying one to the
+  Fastify route, for Swagger and response serialization. Fastify does not validate requests against it;
+  the pipe receives it as its third argument.
 - `@BodyLimit(bytes)` sets the request body size limit of **one route**(defaults to the server `bodyLimit`).
 - `@Description({ summary, description, tags })` adds OpenAPI information to the route schema.
-- The schema of the first pipe carrying a `schema` is forwarded to the Fastify route together with the
-  description, so Swagger and response serialization keep working.
 
 ```typescript
 @Controller('/files')
@@ -123,8 +179,8 @@ class FileController {
   @Post('/upload')
   @BodyLimit(10 * 1024 * 1024)                     // ← this route accepts 10MB
   @Description({ summary: 'Upload a file', tags: ['files'] })
-  @Body({ type: 'object', required: ['name'] })     // ← validation + route schema
-  uploadFile(body: { name: string }) {
+  @Body(UploadDto)                                 // ← validation
+  uploadFile(body: UploadDto) {
     return { uploaded: true };
   }
 }
@@ -252,11 +308,7 @@ class ApiController {
 
 ### Pipes
 
-Pipes validate and transform input data; each pipe's return value becomes the next pipe's `input`. Validation is based on Fastify's `validatorCompiler`.
-
-Nestify route validation runs in pipes after guards and entering interceptors, not in Fastify's route validation phase. Invalid input is passed to Nestify filters. Built-in pipes use the application's current `validatorCompiler`; when it is not available they use an independent default JSON Schema compiler with Fastify's shared schemas. The independent compiler does not inherit custom Fastify Ajv options, so call `fastify.setValidatorCompiler` to guarantee those options. Compilers and validators are isolated per application.
-
-Request schemas must be owned by their matching built-in pipe: use `@Body`, `@Params`, `@Query`, or `@UsePipes` with `PipeBody`, `PipeParams`, or `PipeQuery`. Unrelated request parts (including headers) in a pipe schema are rejected during registration instead of being silently ignored. For custom validation, implement a pipe and handle the request data explicitly. Response schemas remain available for serialization.
+Pipes validate and transform input data; each pipe's return value becomes the next pipe's `input`. They run after guards and entering interceptors, and their errors are passed to Nestify filters. Fastify's own route validation is disabled: a pipe given a `schema` is responsible for checking it. For request validation, DTOs with [argument decorators](#handler-arguments) are usually enough.
 
 ```typescript
 @Pipe()
@@ -277,42 +329,27 @@ class UserController {
 }
 ```
 
-**Preset pipes** extract data from the `request` object and pass it to the handler. They are auto-registered — just use the decorators:
+Without an argument decorator, the last pipe's array is spread into the handler arguments:
 
 ```typescript
+@Pipe()
+class ClientIpPipe extends NestifyPipe {
+  transform(context: ExecutionContext, input: any[]) {
+    return [...input, context.switchToHttp().getRequest().ip];
+  }
+}
+
 @Controller('/users')
 class UserController {
-  @Post('/')
-  @Body({ type: 'object', required: ['name', 'email'] }) // schema also feeds swagger
-  createUser(body: any) {
-    return { user: body };        // handler receives request.body
-  }
-
-  @Get('/')
-  @Query({ type: 'object' })
-  getUsers(query: any) {
-    return { query };             // handler receives request.query
-  }
-
-  @Get('/:id')
-  @Params({ type: 'object', required: ['id'] })
-  getUser(params: any) {
-    return { id: params.id };     // handler receives request.params
-  }
-
   @Get('/ip')
+  @UsePipes(ClientIpPipe) // must be registered in a module's `providers`
   getIp(ip: string) {
-    return { ip };                // @Ip: handler receives request.ip
-  }
-
-  @Post('/raw')
-  handleRaw(raw: any) {
-    return { received: true };    // @Raw: handler receives request.raw
+    return { ip };
   }
 }
 ```
 
-> **Note**: `@Body` / `@Query` / `@Params` / `@Ip` / `@Raw` ignore the previous pipe's return value and always extract from the `request` object. When chaining pipes, put them last or handle the data yourself in a custom pipe.
+With [`@Args` / `@Body` / `@Params` / `@Query`](#handler-arguments), pipes still run first but their return values are ignored, except on [upload routes](#file-uploads).
 
 ### Filters
 
@@ -368,6 +405,17 @@ class AppModule {}
 ## File uploads
 
 `@File` and `@Files` buffer uploaded files before invoking the handler to detect size-limit violations; an oversized file receives a 413 response. The exposed `file` stream reads from the buffered content, so account for the configured limits when sizing memory.
+
+On its own, the handler receives just the upload. Combined with an argument decorator, the upload comes second:
+
+```typescript
+@Post('/:id/avatar')
+@Params(IdDto)
+@File()
+uploadAvatar(params: IdDto, file: MultipartFile, request: FastifyRequest, reply: FastifyReply) {
+  return { id: params.id, filename: file.filename };
+}
+```
 
 ## Cron Jobs
 
@@ -493,7 +541,7 @@ const app = await nestify(AppModule, {
 | `plugins`                           | `readonly [plugin, options?][]`            | Fastify plugins registered before modules are applied                                                                      |
 | `listen`                            | `boolean \| Partial<FastifyListenOptions>` | Start listening after all modules are registered; `true` uses `PORT` / `HOST` env vars (falling back to 3000 / 0.0.0.0)    |
 | `allowCrossModuleCircularReference` | `boolean`                                  | Must be `true` to allow **cross-module** circular dependencies (same-module ones are always allowed). `@default false`     |
-| `registerGlobalMiddlewares`         | `ProviderOptions[]`                        | Middlewares to instantiate without applying globally (built-in pipes are prepended automatically)                         |
+| `registerGlobalMiddlewares`         | `ProviderOptions[]`                        | Middlewares to instantiate without applying globally (the built-in `ThrottleGuard` is prepended automatically)             |
 | `useGlobalGuards`                   | `ProviderOptions[]`                        | Applied globally, in array order: global → controller → method                                                             |
 | `useGlobalInterceptors`             | `ProviderOptions[]`                        | Applied globally, in array order: global → controller → method → controller → global                                       |
 | `useGlobalPipes`                    | `ProviderOptions[]`                        | Applied globally, in array order: global → controller → method                                                             |

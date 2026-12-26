@@ -72,6 +72,7 @@ export namespace sym {
      * Stores the `@Args` spec (and unwrap flag for `@Body` / `@Params` / `@Query` sugar).
      * - `@Args({ params: IdDto, query: true })` → `handler({ params, query }, request, reply)`
      * - `@Body(Dto)` → `handler(body, request, reply)` (unwrap sugar)
+     * - With `@File` / `@Files`, the upload comes second: `handler(args, file, request, reply)`
      * - No decorator → `handler(request, reply)`
      */
     export const args = Symbol('args');

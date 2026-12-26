@@ -1,6 +1,7 @@
 import type { AnyFunction } from '@core/types/primitives.js';
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { expectMethodDecorator, expectObject, expect } from '@core/asserts/index.js';
+import { _entries, _metaGetByClass, sym } from '@nestify-js/shared';
+import { expectMethodDecorator, expectObject, expect, isClass } from '@core/asserts/index.js';
 import { metaSetArgs } from '@core/register/meta.js';
 
 /**
@@ -9,10 +10,7 @@ import { metaSetArgs } from '@core/register/meta.js';
  * - A DTO class (constructor with validator decorators): convert + validate via `plainToInstance`
  * - A function `(req, reply) => value`: custom extractor (sync or async)
  */
-export type ArgSource =
-  | true
-  | (new (...args: any[]) => object)
-  | ((req: FastifyRequest, reply: FastifyReply) => any);
+export type ArgSource = true | (new (...args: any[]) => object) | ((req: FastifyRequest, reply: FastifyReply) => any);
 
 export type ArgsSpec = Record<string, ArgSource>;
 
@@ -38,6 +36,37 @@ export type ArgsOf<T> = {
 export const RESERVED_ARG_KEYS = ['body', 'params', 'query'] as const;
 export type ReservedArgKey = (typeof RESERVED_ARG_KEYS)[number];
 
+/** Shared by `@Args` and its unwrap sugar, so both validate the spec the same way. */
+export function argsDecorator(spec: ArgsSpec, unwrap?: ReservedArgKey) {
+  return function (target: AnyFunction, context: ClassMethodDecoratorContext) {
+    expectMethodDecorator(target, context);
+    expectObject(spec, '@Args spec must be an object');
+
+    for (const [key, source] of _entries(spec)) {
+      const isDto = isClass(source);
+      expect(
+        source === true || typeof source === 'function',
+        `@Args: source for '${key}' must be true, a DTO class, or a function (req, reply) => value`,
+      );
+      if (source !== true && !isDto) {
+        continue;
+      }
+      expect(
+        (RESERVED_ARG_KEYS as readonly string[]).includes(key),
+        `@Args: 'true' and DTO class sources are only allowed for reserved keys (${RESERVED_ARG_KEYS.join(', ')}), got '${key}'`,
+      );
+      if (isDto) {
+        expect(
+          _metaGetByClass(source, [sym.validator]) !== undefined,
+          `@Args: DTO class '${source.name}' for '${key}' has no validator decorators`,
+        );
+      }
+    }
+
+    metaSetArgs(context, { spec, unwrap });
+  };
+}
+
 /**
  * Unified request-argument decorator.
  *
@@ -46,30 +75,18 @@ export type ReservedArgKey = (typeof RESERVED_ARG_KEYS)[number];
  * read from the corresponding request part when source is `true` or a DTO class.
  * Other keys must use a function extractor.
  *
+ * With `@File` / `@Files` the handler receives `(argsObj, file, request, reply)`.
+ *
  * Multiple `@Args` on the same method: the last applied (topmost in source) wins.
  *
  * @example
  * ```ts
- * @Args({ params: IdDto, body: CreateDto, query: true, token: (req) => req.headers['x-token'] })
- * create({ params, body, query, token }: ArgsOf<{ params: typeof IdDto; body: typeof CreateDto; query: true; token: (req: any) => string }>, req, reply) {}
+ * const createArgs = { params: IdDto, body: CreateDto, query: true } satisfies ArgsSpec;
+ *
+ * @Args(createArgs)
+ * create({ params, body, query }: ArgsOf<typeof createArgs>, req: FastifyRequest, reply: FastifyReply) {}
  * ```
  */
 export function Args(spec: ArgsSpec) {
-  return function (target: AnyFunction, context: ClassMethodDecoratorContext) {
-    expectMethodDecorator(target, context);
-    expectObject(spec, '@Args spec must be an object');
-
-    for (const [key, source] of Object.entries(spec)) {
-      if (source === true) {
-        expect(
-          (RESERVED_ARG_KEYS as readonly string[]).includes(key),
-          `@Args: 'true' source is only allowed for reserved keys (${RESERVED_ARG_KEYS.join(', ')}), got '${key}'`,
-        );
-      } else if (typeof source !== 'function') {
-        throw new Error(`@Args: source for '${key}' must be true, a DTO class, or a function (req, reply) => value`);
-      }
-    }
-
-    metaSetArgs(context, { spec });
-  };
+  return argsDecorator(spec);
 }

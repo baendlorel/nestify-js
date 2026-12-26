@@ -1,5 +1,5 @@
 import { type Constructor, type SSKey } from '@nestify-js/shared';
-import type { RouteBasic, RouteConfig, RouteDescription } from '@core/types/index.js';
+import type { ArgsMeta, RouteBasic, RouteConfig, RouteDescription } from '@core/types/index.js';
 import type {
   ProviderMeta,
   ControllerMeta,
@@ -79,7 +79,7 @@ export function metaSetDescription(context: ClassMethodDecoratorContext, descrip
  * Metadata is stored at: `class[sym.metadata][sym.root][sym.route][context.name][sym.route.args]`
  * Overwrites any previous @Args / @Body / @Params / @Query on the same method.
  */
-export function metaSetArgs(context: ClassMethodDecoratorContext, meta: import('@core/types/index.js').ArgsMeta) {
+export function metaSetArgs(context: ClassMethodDecoratorContext, meta: ArgsMeta) {
   return _metaSet(context, [sym.route.root, context.name, sym.route.args], meta);
 }
 

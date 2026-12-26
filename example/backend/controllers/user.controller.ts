@@ -1,18 +1,17 @@
+import type { FastifyRequest } from 'fastify';
 import { Controller } from '../../../packages/core/src/decorators/router/controller.js';
 import { Get, Post, Patch, Delete } from '../../../packages/core/src/decorators/router/http-methods.js';
-import { Body, Params, Query } from '../../../packages/core/src/decorators/pipes.js';
+import { Body } from '../../../packages/core/src/decorators/pipes.js';
 import { UseGuards } from '../../../packages/core/src/decorators/middlewares/guard.js';
 import { UseInterceptors } from '../../../packages/core/src/decorators/middlewares/interceptor.js';
 import { UseFilters } from '../../../packages/core/src/decorators/middlewares/filter.js';
 import { Inject } from '../../../packages/core/src/decorators/inject.js';
-import type { FastifyRequest, FastifyReply } from 'fastify';
 
 import { UserService } from '../services/user.service.js';
 import { RolesGuard } from '../guards/roles.guard.js';
 import { Roles } from '../decorators/roles.decorator.js';
 import { TransformInterceptor } from '../interceptors/transform.interceptor.js';
 import { HttpExceptionFilter } from '../filters/http-exception.filter.js';
-import { ParseIntPipe } from '../pipes/parse-int.pipe.js';
 import { BadRequestException } from '../../../packages/core/src/exceptions/index.js';
 
 @Controller('api/users')
@@ -61,7 +60,7 @@ export class UserController {
   @Body()
   @UseGuards(RolesGuard)
   @Roles(['admin'])
-  update(body: any, reply: FastifyReply, req: FastifyRequest) {
+  update(body: any, req: FastifyRequest) {
     const id = parseInt((req.params as any).id, 10);
     if (isNaN(id)) {
       throw new BadRequestException('Invalid user ID');
