@@ -1,4 +1,5 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import { _entries } from '@nestify-js/shared';
 import { plainToInstance, ValidationError } from '@nestify-js/validator';
 import { BadRequestException } from '@core/exceptions/index.js';
 import { isClass, isThenable } from '@core/asserts/index.js';
@@ -10,13 +11,12 @@ export type ArgsResolver = (req: FastifyRequest, reply: FastifyReply) => Promise
 
 /** The spec is already validated by the decorator, so classes and `true` only appear on reserved keys. */
 function compileSource(key: string, source: ArgSource): Resolver {
-  if (source !== true && !isClass(source)) {
-    return source as Resolver;
-  }
-
   const part = key as ReservedArgKey;
   if (source === true) {
     return (req) => req[part];
+  }
+  if (!isClass(source)) {
+    return source; // custom extractor (sync or async)
   }
 
   return (req) => {
@@ -36,7 +36,7 @@ function compileSource(key: string, source: ArgSource): Resolver {
  * Called once at route registration; the returned function is reused for every request.
  */
 export function compileArgs({ spec, unwrap }: ArgsMeta): ArgsResolver {
-  const entries = Object.entries(spec).map(([key, source]) => [key, compileSource(key, source)] as const);
+  const entries = _entries(spec).map(([key, source]) => [key, compileSource(key, source)] as const);
 
   return async (req, reply) => {
     const result: Record<string, unknown> = {};

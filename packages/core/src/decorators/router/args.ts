@@ -36,6 +36,8 @@ export type ArgsOf<T> = {
 export const RESERVED_ARG_KEYS = ['body', 'params', 'query'] as const;
 export type ReservedArgKey = (typeof RESERVED_ARG_KEYS)[number];
 
+const reservedKeyList = RESERVED_ARG_KEYS.join(', ');
+
 /** Shared by `@Args` and its unwrap sugar, so both validate the spec the same way. */
 export function argsDecorator(spec: ArgsSpec, unwrap?: ReservedArgKey) {
   return function (target: AnyFunction, context: ClassMethodDecoratorContext) {
@@ -48,13 +50,12 @@ export function argsDecorator(spec: ArgsSpec, unwrap?: ReservedArgKey) {
         source === true || typeof source === 'function',
         `@Args: source for '${key}' must be true, a DTO class, or a function (req, reply) => value`,
       );
-      if (source !== true && !isDto) {
-        continue;
+      if (source === true || isDto) {
+        expect(
+          (RESERVED_ARG_KEYS as readonly string[]).includes(key),
+          `@Args: 'true' and DTO class sources are only allowed for reserved keys (${reservedKeyList}), got '${key}'`,
+        );
       }
-      expect(
-        (RESERVED_ARG_KEYS as readonly string[]).includes(key),
-        `@Args: 'true' and DTO class sources are only allowed for reserved keys (${RESERVED_ARG_KEYS.join(', ')}), got '${key}'`,
-      );
       if (isDto) {
         expect(
           _metaGetByClass(source, [sym.validator]) !== undefined,

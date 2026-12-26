@@ -24,6 +24,8 @@ export function createHandler(
   hasUpload = false,
 ) {
   const { guard, interceptor, pipe, filter } = middlewares;
+  // With @Args, pipe output is ignored unless the route declares an upload.
+  const usePipeOutput = !resolveArgs || hasUpload;
   return async function (request: FastifyRequest, reply: FastifyReply) {
     const context = new ExecutionContext([request, reply], 'http', controller, method);
     let interceptorHandlers: NestifyInterceptorNextHandler[] = [];
@@ -38,16 +40,19 @@ export function createHandler(
 
       // Pipes (custom pipes still run for side effects / request mutation)
       const piped = await pipe(context, [], {});
-      // With @Args, the pipe output is ignored unless it carries uploaded files.
       let pipeArgs: any[] | undefined;
-      if (!piped.trivial && (!resolveArgs || hasUpload)) {
+      if (!piped.trivial && usePipeOutput) {
         expectArray(piped.value, `Pipe must return an array, but got: ${String(piped)}`);
         pipeArgs = piped.value;
       }
 
-      const callArgs = resolveArgs
-        ? [await resolveArgs(request, reply), ...(pipeArgs ?? []), request, reply]
-        : (pipeArgs ?? [request, reply]);
+      let callArgs: any[];
+      if (resolveArgs) {
+        const args = await resolveArgs(request, reply);
+        callArgs = pipeArgs ? [args, ...pipeArgs, request, reply] : [args, request, reply];
+      } else {
+        callArgs = pipeArgs ?? [request, reply];
+      }
 
       // Controller method + interceptor leave
       const result = await method(...callArgs);

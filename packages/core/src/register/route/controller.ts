@@ -3,6 +3,7 @@ import { type Constructor } from '@nestify-js/shared';
 import { _define, _values, sym } from '@nestify-js/shared';
 
 import {
+  metaGet,
   metaGetController,
   metaGetFirstMethodPipe,
   metaGetRoute,
@@ -19,7 +20,6 @@ import { createFilter } from './middlewares/filter.js';
 import { createPipe } from './middlewares/pipe.js';
 import { createInterceptor } from './middlewares/interceptor.js';
 import { compileArgs } from './args.js';
-import { PipeFile } from '@core/multipart/pipes/file.pipe.js';
 
 function concatRoute(...routes: string[][]): string {
   const flatRoutes = routes
@@ -81,7 +81,8 @@ export function registerController(app: NestifyInstance, controller: Constructor
     // Compile @Args once at registration time.
     const argsMeta = routeConfig[sym.route.args];
     const resolveArgs = argsMeta && compileArgs(argsMeta);
-    const hasUpload = pipes.some((option) => option.pipe === PipeFile);
+    // @File / @Files declare this metadata — the same condition PipeFile itself activates on.
+    const hasUpload = !!metaGet(controller, [sym.file, field]);
 
     const firstMethodPipe = metaGetFirstMethodPipe(controller, field);
     const firstMethodPipeSchema = firstMethodPipe?.schema;
