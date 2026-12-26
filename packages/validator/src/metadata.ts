@@ -1,4 +1,4 @@
-import { _metaGetCx, _metaSetCx, sym } from '@nestify-js/shared';
+import { _metaGet, _metaSet, sym } from '@nestify-js/shared';
 
 export type TransformationType = 'plainToClass' | 'classToPlain';
 
@@ -76,9 +76,9 @@ export interface FieldMeta {
 export function addCondition(condition: Condition) {
   return <This, Value>(_: undefined, cx: ClassFieldDecoratorContext<This, Value>): void => {
     const keys = [sym.validator, cx.name];
-    const existing = _metaGetCx<Condition[]>(cx, keys) ?? [];
+    const existing = _metaGet<Condition[]>(cx, keys) ?? [];
     // Decorators are applied bottom-up: prepend to check them from top to bottom.
-    _metaSetCx(cx, keys, [condition, ...existing]);
+    _metaSet(cx, keys, [condition, ...existing]);
   };
 }
 
@@ -86,6 +86,6 @@ export function addCondition(condition: Condition) {
 export function fieldMeta(patch: FieldMeta) {
   return (_: undefined, cx: ClassFieldDecoratorContext) => {
     const keys = [sym.transformer, cx.name];
-    _metaSetCx(cx, keys, { ..._metaGetCx<FieldMeta>(cx, keys), ...patch });
+    _metaSet(cx, keys, { ..._metaGet<FieldMeta>(cx, keys), ...patch });
   };
 }

@@ -1,4 +1,4 @@
-import { _isNil, _isRecord, _metaGet, sym } from '@nestify-js/shared';
+import { _isNil, _isRecord, _metaGetByClass, sym } from '@nestify-js/shared';
 import {
   fieldMeta,
   type ExposeOptions,
@@ -83,7 +83,7 @@ export function Exclude() {
 
 /** Conversion options of every field of a class. */
 const fieldMetas = (cls: new (...args: any[]) => unknown) =>
-  _metaGet<Record<PropertyKey, FieldMeta>>(cls, [sym.transformer]) ?? {};
+  _metaGetByClass<Record<PropertyKey, FieldMeta>>(cls, [sym.transformer]) ?? {};
 
 function exposedKey(meta: FieldMeta | undefined, key: PropertyKey, obj: object): PropertyKey {
   const name = meta?.exposeName;
@@ -139,7 +139,7 @@ function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, option
   }
 
   const metas = fieldMetas(cls);
-  const conditions = _metaGet<object>(cls, [sym.validator]) ?? {};
+  const conditions = _metaGetByClass<object>(cls, [sym.validator]) ?? {};
   const fields = new Set([...Reflect.ownKeys(conditions), ...Reflect.ownKeys(metas)]);
   const consumed = new Set<PropertyKey>();
   const instance = new cls() as object;
