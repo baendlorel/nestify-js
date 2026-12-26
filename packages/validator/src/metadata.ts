@@ -1,4 +1,4 @@
-import { _metaGet, _metaGetByClass, _metaSet, sym, type Constructor } from '@nestify-js/shared';
+import { _isNil, _metaGet, _metaGetByClass, _metaSet, sym, type Constructor } from '@nestify-js/shared';
 
 export type TransformationType = 'plainToClass' | 'classToPlain';
 
@@ -99,9 +99,23 @@ export interface FieldMeta {
   exclude?: boolean;
 }
 
-/** Metadata of every decorated field of a class. */
-export const fieldMetas = (cls: Constructor) =>
-  _metaGetByClass<Record<PropertyKey, FieldMeta>>(cls, [sym.validator]) ?? {};
+const fieldMetasCache = new WeakMap<Constructor, Record<PropertyKey, FieldMeta>>();
+
+/**
+ * Metadata of every decorated field of a class, cached per class.
+ * Decorators run while the class is defined, so the metadata never changes afterwards.
+ */
+export const fieldMetas = (cls: Constructor): Record<PropertyKey, FieldMeta> => {
+  if (_isNil(cls)) {
+    return {};
+  }
+  let metas = fieldMetasCache.get(cls);
+  if (metas === undefined) {
+    metas = _metaGetByClass<Record<PropertyKey, FieldMeta>>(cls, [sym.validator]) ?? {};
+    fieldMetasCache.set(cls, metas);
+  }
+  return metas;
+};
 
 /** Build a field decorator setting properties of the field metadata. */
 export function fieldMeta(values: FieldMeta) {
