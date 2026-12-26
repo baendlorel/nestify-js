@@ -9,6 +9,8 @@ export function _isKey(o: unknown): o is SSKey {
   return typeof o === 'string' || typeof o === 'symbol';
 }
 
+export const _isPrimitive = (o: unknown) => o === null || (typeof o !== 'object' && typeof o !== 'function');
+
 /**
  * Whether the value is `null` or `undefined`.
  */

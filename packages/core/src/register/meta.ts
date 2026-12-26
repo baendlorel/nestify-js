@@ -13,12 +13,12 @@ import type {
 import type { InterceptorGetter, GuardGetter, FilterGetter, PipeOptions, PipeGetter } from '@core/types/middleware.js';
 
 import { ReflectDeep } from 'reflect-deep';
-import { concatArr, metaGet, metaGetByContext, metaSet, sym, _isArray } from '@nestify-js/shared';
+import { concatArr, _metaGet, _metaGetCx, _metaSetCx, sym, _isArray } from '@nestify-js/shared';
 import { splitPath, toModuleClass } from '@core/common/utils.js';
 import ph from './provider.js';
 import { NestifyInstance } from '@core/types/instance.js';
 
-export { metaGet, metaSet };
+export { _metaGet as metaGet, _metaSetCx as metaSet };
 
 /**
  * ! Methods here should be used **AFTER** validation of parameters
@@ -29,20 +29,20 @@ export { metaGet, metaSet };
  * - Decorators are applied bottom-up, so the values declared closest to the handler come first
  */
 function metaPush<T>(context: DecoratorContext, keys: SSKey[], values: T[]): boolean {
-  const existing = metaGetByContext<T[]>(context, keys);
+  const existing = _metaGetCx<T[]>(context, keys);
   // FIXED 同级重复声明改为追加合并，不再用后一个装饰器覆盖前一个的元数据。
   const merged = _isArray(existing) ? [...existing, ...values] : [...values];
-  return metaSet<T[]>(context, keys, merged);
+  return _metaSetCx<T[]>(context, keys, merged);
 }
 
 export function metaSetController(context: ClassDecoratorContext, prefix?: string): boolean {
   const data: ProviderMeta = { isProvider: true };
   const controlled: ControllerMeta = { prefix: splitPath(prefix) };
-  return metaSet(context, [sym.provider], data) && metaSet(context, [sym.controller], controlled);
+  return _metaSetCx(context, [sym.provider], data) && _metaSetCx(context, [sym.controller], controlled);
 }
 
 export function metaGetController(cls: Constructor): ControllerMeta {
-  return metaGet(cls, [sym.controller]) as ControllerMeta;
+  return _metaGet(cls, [sym.controller]) as ControllerMeta;
 }
 
 /**
@@ -54,32 +54,32 @@ export function metaSetRoute(context: ClassMethodDecoratorContext, httpMethod: s
     route: splitPath(route),
     field: context.name,
   };
-  return metaSet(context, [sym.route.root, context.name, sym.route.base], basic);
+  return _metaSetCx(context, [sym.route.root, context.name, sym.route.base], basic);
 }
 
 export function metaGetRoute(cls: Constructor): Record<SSKey, RouteConfig> {
-  return metaGet(cls, [sym.route.root]) as Record<SSKey, RouteConfig>;
+  return _metaGet(cls, [sym.route.root]) as Record<SSKey, RouteConfig>;
 }
 
 /**
  * Metadata is stored at: `class[sym.metadata][sym.root][sym.route][context.name][sym.route.bodyLimit]`
  */
 export function metaSetBodyLimit(context: ClassMethodDecoratorContext, bytes: number): boolean {
-  return metaSet(context, [sym.route.root, context.name, sym.route.bodyLimit], bytes);
+  return _metaSetCx(context, [sym.route.root, context.name, sym.route.bodyLimit], bytes);
 }
 
 /**
  * Metadata is stored at: `class[sym.metadata][sym.root][sym.route][context.name][sym.route.description]`
  */
 export function metaSetDescription(context: ClassMethodDecoratorContext, description: RouteDescription): boolean {
-  return metaSet(context, [sym.route.root, context.name, sym.route.description], description);
+  return _metaSetCx(context, [sym.route.root, context.name, sym.route.description], description);
 }
 
 /**
  * Metadata is stored at: `class[sym.metadata][sym.root][sym.route][context.name][sym.route.args]`
  */
 export function metaSetHandlerArgs(context: ClassMethodDecoratorContext, propertyPaths: string[][]) {
-  return metaSet(context, [sym.route.root, context.name, sym.route.args], propertyPaths);
+  return _metaSetCx(context, [sym.route.root, context.name, sym.route.args], propertyPaths);
 }
 
 /**
@@ -89,11 +89,11 @@ export function metaSetInject(context: ClassFieldDecoratorContext, dependency: I
   const o: InjectMetadata = {
     dependency,
   };
-  return metaSet(context, [sym.injection, context.name], o);
+  return _metaSetCx(context, [sym.injection, context.name], o);
 }
 
 export function metaGetInject(cls: Constructor): Record<SSKey, InjectMetadata> | undefined {
-  return metaGet<Record<SSKey, InjectMetadata>>(cls, [sym.injection]);
+  return _metaGet<Record<SSKey, InjectMetadata>>(cls, [sym.injection]);
 }
 
 /**
@@ -101,7 +101,7 @@ export function metaGetInject(cls: Constructor): Record<SSKey, InjectMetadata> |
  */
 export function metaSetProvider(context: ClassDecoratorContext): boolean {
   // FIXED 取消构造参数支持：provider 一律无参构造，需要预置参数时请使用 factory provider。
-  return metaSet(context, [sym.provider], { isProvider: true } as ProviderMeta);
+  return _metaSetCx(context, [sym.provider], { isProvider: true } as ProviderMeta);
 }
 
 /**
@@ -114,7 +114,7 @@ export function metaSetProviderOnClass(target: Constructor): boolean {
 }
 
 export function metaGetProvider(cls: Constructor): ProviderMeta {
-  return metaGet(cls, [sym.provider]) as ProviderMeta;
+  return _metaGet(cls, [sym.provider]) as ProviderMeta;
 }
 
 /**
@@ -128,7 +128,7 @@ export function metaSetModule(context: ClassDecoratorContext, options: Partial<M
   const { controllers = [], providers = [], imports = [], exports = [], outer = false, prefix = '' } = options;
 
   // TODO 这里metasetmodule需要有app实例，让它能注册到globalProviders
-  return metaSet<ModuleMeta>(context, [sym.module], {
+  return _metaSetCx<ModuleMeta>(context, [sym.module], {
     controllers: [...new Set(controllers)],
     providers: [...new Set(providers)],
     imports: [...new Set(imports)],
@@ -150,41 +150,41 @@ export function metaSetModule(context: ClassDecoratorContext, options: Partial<M
 }
 
 export function metaGetModule(cls: Constructor): ModuleMeta {
-  return metaGet(cls, [sym.module]) as ModuleMeta;
+  return _metaGet(cls, [sym.module]) as ModuleMeta;
 }
 
 // #region middlewares
 
 export function metaSetInterceptor(context: ClassDecoratorContext) {
-  return metaSet(context, [sym.interceptor.root], true);
+  return _metaSetCx(context, [sym.interceptor.root], true);
 }
 
 export function metaIsInterceptor(cls: Constructor): boolean {
-  return Boolean(metaGet(cls, [sym.interceptor.root]));
+  return Boolean(_metaGet(cls, [sym.interceptor.root]));
 }
 
 export function metaSetGuard(context: ClassDecoratorContext) {
-  return metaSet(context, [sym.guard.root], true);
+  return _metaSetCx(context, [sym.guard.root], true);
 }
 
 export function metaIsGuard(cls: Constructor): boolean {
-  return Boolean(metaGet(cls, [sym.guard.root]));
+  return Boolean(_metaGet(cls, [sym.guard.root]));
 }
 
 export function metaSetFilters(context: ClassDecoratorContext, exceptionClasses: Constructor[]): boolean {
-  return metaSet(context, [sym.filter.root], exceptionClasses);
+  return _metaSetCx(context, [sym.filter.root], exceptionClasses);
 }
 
 export function metaGetFilters(cls: Constructor): Constructor[] | undefined {
-  return metaGet(cls, [sym.filter.root]);
+  return _metaGet(cls, [sym.filter.root]);
 }
 
 export function metaSetPipe(context: ClassDecoratorContext): boolean {
-  return metaSet(context, [sym.pipe.root], true);
+  return _metaSetCx(context, [sym.pipe.root], true);
 }
 
 export function metaIsPipe(cls: Constructor): boolean {
-  return Boolean(metaGet(cls, [sym.pipe.root]));
+  return Boolean(_metaGet(cls, [sym.pipe.root]));
 }
 // #endregion
 
@@ -205,8 +205,8 @@ export function metaSetUseInterceptors(
 }
 
 export function metaGetUseInterceptors(app: NestifyInstance, cls: Constructor): InterceptorGetter {
-  const controller = metaGet<InjectToken[]>(cls, [sym.interceptor.controller]);
-  const handler = metaGet<Record<SSKey, InjectToken[]>>(cls, [sym.interceptor.handler]) ?? {};
+  const controller = _metaGet<InjectToken[]>(cls, [sym.interceptor.controller]);
+  const handler = _metaGet<Record<SSKey, InjectToken[]>>(cls, [sym.interceptor.handler]) ?? {};
   return function (field: SSKey) {
     return concatArr(app.collection.globalInterceptors, controller, handler[field]);
   };
@@ -223,8 +223,8 @@ export function metaSetUseGuards(
 }
 
 export function metaGetUseGuards(app: NestifyInstance, cls: Constructor): GuardGetter {
-  const controller = metaGet<InjectToken[]>(cls, [sym.guard.controller]);
-  const handler = metaGet<Record<SSKey, InjectToken[]>>(cls, [sym.guard.handler]) ?? {};
+  const controller = _metaGet<InjectToken[]>(cls, [sym.guard.controller]);
+  const handler = _metaGet<Record<SSKey, InjectToken[]>>(cls, [sym.guard.handler]) ?? {};
   return function (field: SSKey) {
     return concatArr(app.collection.globalGuards, controller, handler[field]);
   };
@@ -241,8 +241,8 @@ export function metaSetUseFilters(
 }
 
 export function metaGetUseFilters(app: NestifyInstance, cls: Constructor): FilterGetter {
-  const controller = metaGet<InjectToken[]>(cls, [sym.filter.controller]);
-  const handler = metaGet<Record<SSKey, InjectToken[]>>(cls, [sym.filter.handler]) ?? {};
+  const controller = _metaGet<InjectToken[]>(cls, [sym.filter.controller]);
+  const handler = _metaGet<Record<SSKey, InjectToken[]>>(cls, [sym.filter.handler]) ?? {};
   return function (field: SSKey) {
     return concatArr(app.collection.globalFilters, controller, handler[field]);
   };
@@ -259,8 +259,8 @@ export function metaSetUsePipes(
 }
 
 export function metaGetUsePipes(app: NestifyInstance, cls: Constructor): PipeGetter {
-  const controller = metaGet<PipeOptions[]>(cls, [sym.pipe.controller]);
-  const handler = metaGet<Record<SSKey, PipeOptions[]>>(cls, [sym.pipe.handler]) ?? {};
+  const controller = _metaGet<PipeOptions[]>(cls, [sym.pipe.controller]);
+  const handler = _metaGet<Record<SSKey, PipeOptions[]>>(cls, [sym.pipe.handler]) ?? {};
   return function (field: SSKey) {
     return concatArr(app.collection.globalPipes, controller, handler[field]);
   };
@@ -270,7 +270,7 @@ export function metaGetUsePipes(app: NestifyInstance, cls: Constructor): PipeGet
  * Fisrt method pipe is used to set schema for swagger
  */
 export function metaGetFirstMethodPipe(cls: Constructor, field: SSKey): PipeOptions | undefined {
-  const methodPipes = metaGet<PipeOptions[]>(cls, [sym.pipe.handler, field]);
+  const methodPipes = _metaGet<PipeOptions[]>(cls, [sym.pipe.handler, field]);
   // FIXED 合并同级 pipe 后，取第一个带 schema 的 pipe（内置 @Body/@Params/@Query 才会带），避免路由 schema 丢失。
   return methodPipes?.find((pipe) => pipe.schema !== undefined) ?? methodPipes?.[0];
 }

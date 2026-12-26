@@ -1,4 +1,4 @@
-import { _isNil, metaGet, sym } from '@nestify-js/shared';
+import { _isNil, _metaGet, sym } from '@nestify-js/shared';
 import { ValidationError } from './errors.js';
 import type { Condition } from './metadata.js';
 
@@ -9,7 +9,7 @@ import type { Condition } from './metadata.js';
 export function validate(instance: object): void {
   // Read the class from the prototype: input data may contain a `constructor` property.
   const cls = Object.getPrototypeOf(instance)?.constructor;
-  const fields = metaGet<Record<PropertyKey, Condition[]>>(cls, [sym.validator]) ?? {};
+  const fields = _metaGet<Record<PropertyKey, Condition[]>>(cls, [sym.validator]) ?? {};
 
   for (const key of Reflect.ownKeys(fields)) {
     const conditions = fields[key];

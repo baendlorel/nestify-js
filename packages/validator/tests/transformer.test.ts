@@ -255,6 +255,7 @@ describe('plainToInstance / instanceToPlain', () => {
 
     const account = new Account();
     expect(instanceToPlain([account, account])).toEqual([{}, {}]);
+    expect(instanceToPlain(Object.assign(Object.create(null), { a: 1 }))).toEqual({ a: 1 });
 
     account.self = account;
     const plain = instanceToPlain(account) as Record<string, unknown>;
