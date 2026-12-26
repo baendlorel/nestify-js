@@ -1,15 +1,13 @@
-import { construct } from './context.js';
+import { _isNil, _isRecord, metaGet, sym } from '@nestify-js/shared';
 import {
   fieldMeta,
-  getClassMetadata,
-  getFieldMetas,
   type ExposeOptions,
   type FieldMeta,
   type TransformationType,
   type TransformFn,
   type TransformOptions,
 } from './metadata.js';
-import { isRecord } from './utils.js';
+import { validate } from './validate.js';
 
 export type { ExposeOptions, TransformFn, TransformFnParams, TransformOptions } from './metadata.js';
 
@@ -83,6 +81,10 @@ export function Exclude() {
   return fieldMeta({ exclude: true });
 }
 
+/** Conversion options of every field of a class. */
+const fieldMetas = (cls: new (...args: any[]) => unknown) =>
+  metaGet<Record<PropertyKey, FieldMeta>>(cls, [sym.transformer]) ?? {};
+
 function exposedKey(meta: FieldMeta | undefined, key: PropertyKey, obj: object): PropertyKey {
   const name = meta?.exposeName;
   if (typeof name !== 'function') {
@@ -108,7 +110,7 @@ function activeTransform(
 }
 
 function convert(type: unknown, value: unknown, options: PlainToInstanceOptions): unknown {
-  if (value === undefined || value === null) {
+  if (_isNil(value)) {
     return value;
   }
   if (type === String || type === Number || type === Boolean) {
@@ -132,43 +134,47 @@ function convertTyped(meta: FieldMeta, value: unknown, options: PlainToInstanceO
 }
 
 function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, options: PlainToInstanceOptions): T {
-  if (!isRecord(plain)) {
+  if (!_isRecord(plain)) {
     return plain as T;
   }
 
-  const metas = getFieldMetas(getClassMetadata(cls));
-  const values: Record<PropertyKey, unknown> = Object.create(null);
+  const metas = fieldMetas(cls);
+  const conditions = metaGet<object>(cls, [sym.validator]) ?? {};
+  const fields = new Set([...Reflect.ownKeys(conditions), ...Reflect.ownKeys(metas)]);
   const consumed = new Set<PropertyKey>();
+  const instance = new cls() as object;
 
-  for (const [key, meta] of metas) {
+  for (const key of fields) {
+    const meta = metas[key];
     const sourceKey = exposedKey(meta, key, plain);
     if (!Object.hasOwn(plain, sourceKey)) {
       continue;
     }
     consumed.add(sourceKey);
 
-    const value = meta.type ? convertTyped(meta, plain[sourceKey], options) : plain[sourceKey];
+    const value = meta?.type ? convertTyped(meta, plain[sourceKey], options) : plain[sourceKey];
     const transform = activeTransform(meta, 'plainToClass', options);
-    values[key] = transform
-      ? transform({ value, key, obj: plain, type: 'plainToClass', options: options as Record<string, unknown> })
-      : value;
+    // Unlike assignment, `Reflect.set` does not throw on read-only properties.
+    Reflect.set(
+      instance,
+      key,
+      transform
+        ? transform({ value, key, obj: plain, type: 'plainToClass', options: options as Record<string, unknown> })
+        : value,
+    );
   }
 
   if (!options.excludeExtraneousValues) {
     for (const key of Reflect.ownKeys(plain)) {
-      if (!consumed.has(key) && !metas.has(key)) {
-        values[key] = plain[key];
+      // Assigning `__proto__` would replace the prototype and with it the validation rules.
+      if (!consumed.has(key) && !fields.has(key) && key !== '__proto__') {
+        Reflect.set(instance, key, plain[key]);
       }
     }
   }
 
-  const instance = construct(cls, values);
-  // Fields without validators did not receive their value during construction.
-  for (const key of Reflect.ownKeys(values)) {
-    // Unlike assignment, `Reflect.set` does not throw on read-only properties.
-    Reflect.set(instance as object, key, values[key]);
-  }
-  return instance;
+  validate(instance);
+  return instance as T;
 }
 
 /**
@@ -178,7 +184,7 @@ function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, option
  * 1. read the plain property (optionally via `@Expose({ name })`)
  * 2. convert the nested type when `@Type` is present
  * 3. run `@Transform` (respecting groups / direction)
- * 4. construct the class, which runs field validation decorators on the converted values
+ * 4. assign the values to a new instance and `validate` it
  */
 export function plainToInstance<T>(
   cls: new (...args: any[]) => T,
@@ -226,14 +232,14 @@ function toPlain(value: unknown, options: InstanceToPlainOptions, seen: Map<obje
 
   const proto = Object.getPrototypeOf(value);
   const isPlainObject = proto === Object.prototype || proto === null;
-  const metas = getFieldMetas(getClassMetadata(proto?.constructor));
+  const metas = fieldMetas(proto?.constructor);
 
   for (const key of Reflect.ownKeys(value)) {
     // Symbol keys are only kept on plain objects.
     if (!Object.prototype.propertyIsEnumerable.call(value, key) || (typeof key === 'symbol' && !isPlainObject)) {
       continue;
     }
-    const meta = metas.get(key);
+    const meta = metas[key];
     if (meta?.exclude && !meta.expose) {
       continue;
     }

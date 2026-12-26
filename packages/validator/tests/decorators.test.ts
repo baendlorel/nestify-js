@@ -43,12 +43,18 @@ import {
   MinLength,
   NotEquals,
   Validate,
+  validate,
   ValidationError,
 } from '../src/index.js';
 
-function expectValidationError(fn: () => unknown): ValidationError {
+function validated<T extends object>(instance: T): T {
+  validate(instance);
+  return instance;
+}
+
+function expectValidationError(fn: () => object): ValidationError {
   try {
-    fn();
+    validated(fn());
   } catch (error) {
     expect(error).toBeInstanceOf(ValidationError);
     return error as ValidationError;
@@ -101,7 +107,7 @@ describe('@nestify-js/validator decorators', () => {
       @Validate((v) => typeof v === 'string')
       a = 'yes';
     }
-    expect(new Good().a).toBe('yes');
+    expect(validated(new Good()).a).toBe('yes');
   });
 
   it('validates numbers', () => {
@@ -122,7 +128,7 @@ describe('@nestify-js/validator decorators', () => {
       @IsNegative()
       neg = -1;
     }
-    expect(new Values()).toBeInstanceOf(Values);
+    expect(validated(new Values())).toBeInstanceOf(Values);
 
     class BadInt {
       @IsInt()
@@ -198,8 +204,8 @@ describe('@nestify-js/validator decorators', () => {
       @IsPort()
       port = 'abc';
     }
-    expect(new A().port).toBe(8080);
-    expect(new B().port).toBe('443');
+    expect(validated(new A()).port).toBe(8080);
+    expect(validated(new B()).port).toBe('443');
     expect(expectValidationError(() => new C()).field).toBe('port');
     expect(expectValidationError(() => new D()).field).toBe('port');
   });
@@ -236,7 +242,7 @@ describe('@nestify-js/validator decorators', () => {
       @IsJSON()
       json = '{"a":1}';
     }
-    expect(new A()).toBeInstanceOf(A);
+    expect(validated(new A())).toBeInstanceOf(A);
 
     class BadString {
       @IsString()
@@ -254,7 +260,7 @@ describe('@nestify-js/validator decorators', () => {
       @Length(3)
       s = 'abc';
     }
-    expect(new ExactLength().s).toBe('abc');
+    expect(validated(new ExactLength()).s).toBe('abc');
 
     class BadExactLength {
       @Length(3)
@@ -328,7 +334,7 @@ describe('@nestify-js/validator decorators', () => {
       @Matches(/^abc\d+$/)
       code = 'abc123';
     }
-    expect(new Good()).toBeInstanceOf(Good);
+    expect(validated(new Good())).toBeInstanceOf(Good);
 
     class BadBool {
       @IsBoolean()
@@ -375,7 +381,7 @@ describe('@nestify-js/validator decorators', () => {
       @IsDateString()
       ds = '2026-12-25T12:00:00Z';
     }
-    expect(new Good()).toBeInstanceOf(Good);
+    expect(validated(new Good())).toBeInstanceOf(Good);
 
     class BadDate {
       @IsDate()
@@ -424,7 +430,7 @@ describe('@nestify-js/validator decorators', () => {
       @NotEquals(3)
       neq = 4;
     }
-    expect(new Good()).toBeInstanceOf(Good);
+    expect(validated(new Good())).toBeInstanceOf(Good);
 
     class BadIn {
       @IsIn(['a', 'b'])
@@ -484,7 +490,7 @@ describe('@nestify-js/validator decorators', () => {
       @ArrayUnique()
       unique = [1, 2];
     }
-    expect(new Good()).toBeInstanceOf(Good);
+    expect(validated(new Good())).toBeInstanceOf(Good);
 
     class BadObj {
       @IsObject()
@@ -558,7 +564,7 @@ describe('@nestify-js/validator decorators', () => {
       @IsEmpty()
       empty = '';
     }
-    expect(new A()).toBeInstanceOf(A);
+    expect(validated(new A())).toBeInstanceOf(A);
 
     class BadDefined {
       @IsDefined()
@@ -585,21 +591,21 @@ describe('@nestify-js/validator decorators', () => {
       @Min(10)
       a?: number;
     }
-    expect(new OptionalFirst().a).toBeUndefined();
+    expect(validated(new OptionalFirst()).a).toBeUndefined();
 
     class OptionalLast {
       @Min(10)
       @IsOptional()
       a?: number;
     }
-    expect(new OptionalLast().a).toBeUndefined();
+    expect(validated(new OptionalLast()).a).toBeUndefined();
 
     class OptionalWithNull {
       @IsOptional()
       @Min(10)
       a: number | null = null;
     }
-    expect(new OptionalWithNull().a).toBeNull();
+    expect(validated(new OptionalWithNull()).a).toBeNull();
 
     class OptionalButInvalid {
       @IsOptional()
@@ -609,28 +615,15 @@ describe('@nestify-js/validator decorators', () => {
     expect(expectValidationError(() => new OptionalButInvalid()).field).toBe('a');
   });
 
-  it('runs stacked decorators validators in top-to-bottom order and keeps a valid value', () => {
-    const order: string[] = [];
-    const record = (name: string) => {
-      return function <Value>(_: undefined, _cx: ClassFieldDecoratorContext<unknown, Value>) {
-        return (value: Value) => {
-          order.push(`${name}:${String(value)}`);
-          return value;
-        };
-      };
-    };
-
+  it('only validates on demand, checking stacked validators from top to bottom', () => {
     class A {
-      @record('top')
-      @record('bottom')
-      @Min(1)
-      @Max(10)
+      @Min(10)
+      @Max(1)
       value = 5;
     }
 
-    const a = new A();
-    expect(a.value).toBe(5);
-    expect(order).toEqual(['top:5', 'bottom:5']);
+    expect(() => new A()).not.toThrow();
+    expect(expectValidationError(() => new A()).message).toBe('value must be a number greater than or equal to 10');
   });
 
   it('rejects invalid decorator options eagerly', () => {

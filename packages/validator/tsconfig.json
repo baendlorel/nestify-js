@@ -1,6 +1,5 @@
 {
   "extends": "../../tsconfig.json",
-  "references": [{ "path": "../core" }],
   "compilerOptions": {
     "composite": true,
     "declaration": true,
@@ -11,11 +10,9 @@
     "outDir": "./dist",
     "rootDir": "..",
     "paths": {
-      "@nestify-js/core": ["../core/src/index.ts"],
-      "@nestify-js/shared": ["../shared/src/index.ts"],
-      "@core/*": ["../core/*"]
+      "@nestify-js/shared": ["../shared/src/index.ts"]
     }
   },
-  "include": ["**/*.ts"],
+  "include": ["**/*.ts", "../shared/src/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

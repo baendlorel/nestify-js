@@ -13,34 +13,23 @@ import type {
 import type { InterceptorGetter, GuardGetter, FilterGetter, PipeOptions, PipeGetter } from '@core/types/middleware.js';
 
 import { ReflectDeep } from 'reflect-deep';
-import { concatArr, sym, _isArray } from '@nestify-js/shared';
+import { concatArr, metaGet, metaGetByContext, metaSet, sym, _isArray } from '@nestify-js/shared';
 import { splitPath, toModuleClass } from '@core/common/utils.js';
 import ph from './provider.js';
 import { NestifyInstance } from '@core/types/instance.js';
 
+export { metaGet, metaSet };
+
 /**
  * ! Methods here should be used **AFTER** validation of parameters
  */
-/**
- * Directly set metadata on the context
- */
-export function metaSet<T = unknown>(context: DecoratorContext, keys: SSKey[], value: T) {
-  return ReflectDeep.set<T>(context.metadata, [sym.root, ...keys], value);
-}
-
-/**
- * Directly get metadata on the context
- */
-export function metaGet<T = unknown>(cls: Constructor, keys: SSKey[]) {
-  return ReflectDeep.get<T>(cls, [sym.metadata, sym.root, ...keys]);
-}
 
 /**
  * Append `values` to the array metadata stored at `keys`(same as NestJS `extendArrayMetadata`)
  * - Decorators are applied bottom-up, so the values declared closest to the handler come first
  */
 function metaPush<T>(context: DecoratorContext, keys: SSKey[], values: T[]): boolean {
-  const existing = ReflectDeep.get<T[]>(context.metadata, [sym.root, ...keys]);
+  const existing = metaGetByContext<T[]>(context, keys);
   // FIXED 同级重复声明改为追加合并，不再用后一个装饰器覆盖前一个的元数据。
   const merged = _isArray(existing) ? [...existing, ...values] : [...values];
   return metaSet<T[]>(context, keys, merged);

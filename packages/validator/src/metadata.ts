@@ -1,3 +1,5 @@
+import { metaGetByContext, metaSet, sym } from '@nestify-js/shared';
+
 export type TransformationType = 'plainToClass' | 'classToPlain';
 
 export interface TransformFnParams {
@@ -49,9 +51,18 @@ export interface ExposeOptions {
   name?: string | ((obj: any) => string);
 }
 
-export interface FieldMeta {
+/** One entry of the condition array of a field. */
+export interface Condition {
+  /** Returns an error message on failure, or `undefined` when the value is valid. */
+  check?: (value: unknown, name: string) => string | undefined;
+  /** Skip the field when its value is `null` or `undefined`. */
   optional?: boolean;
-  validateIf?: (value: unknown) => boolean;
+  /** Skip the field when this returns a falsy value. */
+  when?: (value: unknown) => boolean;
+}
+
+/** Conversion options of a field. */
+export interface FieldMeta {
   type?: () => unknown;
   typeEach?: boolean;
   transform?: TransformFn;
@@ -61,39 +72,20 @@ export interface FieldMeta {
   exclude?: boolean;
 }
 
-const FIELD_META = Symbol('nestify-validator:field-meta');
-
-/**
- * The symbol used by the stage-3 decorator metadata proposal to store class metadata.
- * Matches `sym.metadata` in `@nestify-js/shared` without requiring a runtime dependency.
- */
-export const SYMBOL_METADATA: symbol = (Symbol as { metadata?: symbol }).metadata ?? Symbol.for('Symbol.metadata');
-
-export function getClassMetadata(cls: unknown): object | undefined {
-  return (cls as any)?.[SYMBOL_METADATA] ?? undefined;
+/** Build a field decorator registering a validation condition. */
+export function addCondition(condition: Condition) {
+  return <This, Value>(_: undefined, cx: ClassFieldDecoratorContext<This, Value>): void => {
+    const keys = [sym.validator, cx.name];
+    const existing = metaGetByContext<Condition[]>(cx, keys) ?? [];
+    // Decorators are applied bottom-up: prepend to check them from top to bottom.
+    metaSet(cx, keys, [condition, ...existing]);
+  };
 }
 
-/**
- * Field metadata of a class (inherited fields included), looked up by its decorator metadata.
- */
-export function getFieldMetas(metadata: object | undefined): Map<PropertyKey, FieldMeta> {
-  return (metadata as any)?.[FIELD_META] ?? new Map();
-}
-
-/**
- * Merge a patch into the field metadata stored on `context.metadata`.
- * Safe to call from multiple decorators on the same field; properties accumulate.
- */
-export function updateFieldMeta(metadata: object, name: PropertyKey, patch: FieldMeta) {
-  if (!Object.hasOwn(metadata, FIELD_META)) {
-    // Start from a copy of the parent class fields, which are complete at this point.
-    Object.defineProperty(metadata, FIELD_META, { value: new Map(getFieldMetas(metadata)) });
-  }
-  const metas = getFieldMetas(metadata);
-  metas.set(name, { ...metas.get(name), ...patch });
-}
-
-/** Build a field decorator that only records metadata. */
+/** Build a field decorator registering conversion options. */
 export function fieldMeta(patch: FieldMeta) {
-  return (_: undefined, cx: ClassFieldDecoratorContext) => updateFieldMeta(cx.metadata as object, cx.name, patch);
+  return (_: undefined, cx: ClassFieldDecoratorContext) => {
+    const keys = [sym.transformer, cx.name];
+    metaSet(cx, keys, { ...metaGetByContext<FieldMeta>(cx, keys), ...patch });
+  };
 }

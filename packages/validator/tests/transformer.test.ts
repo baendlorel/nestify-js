@@ -313,6 +313,18 @@ describe('plainToInstance / instanceToPlain', () => {
     expect(() => plainToInstance(Parent, { id: 1, name: 2 })).not.toThrow();
   });
 
+  it('cannot be tricked into skipping validation by special input keys', () => {
+    class Sample {
+      @IsInt()
+      n!: number;
+    }
+
+    for (const json of ['{"n":"x","constructor":1}', '{"n":"x","__proto__":{}}']) {
+      expect(expectValidationError(() => plainToInstance(Sample, JSON.parse(json))).field).toBe('n');
+    }
+    expect(plainToInstance(Sample, JSON.parse('{"n":1,"__proto__":{}}'))).toBeInstanceOf(Sample);
+  });
+
   it('validates a class instance copy and rejects non-object nested values', () => {
     class Wrapper {
       @ValidateNested()

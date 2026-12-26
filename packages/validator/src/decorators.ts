@@ -1,31 +1,9 @@
 import { _isRecord, _isNil } from '@nestify-js/shared';
-import { construct, readInjected } from './context.js';
 import { ValidationError } from './errors.js';
-import { fieldMeta, getClassMetadata, getFieldMetas, updateFieldMeta } from './metadata.js';
+import { addCondition, type Condition } from './metadata.js';
+import { validate } from './validate.js';
 
-/**
- * Build a field decorator that validates the initial value.
- * The callback returns an error message on failure, or `undefined` when the value is valid.
- */
-function fieldDecorator(check: (value: unknown, name: string) => string | undefined) {
-  return function <This, Value>(_: undefined, cx: ClassFieldDecoratorContext<This, Value>): (value: Value) => Value {
-    const metadata = cx.metadata as object;
-    const name = String(cx.name);
-    // Register the field even without options, so that the transformer knows about it.
-    updateFieldMeta(metadata, cx.name, {});
-
-    return (initial: Value) => {
-      const value = readInjected(metadata, cx.name, initial) as Value;
-      const { optional, validateIf } = getFieldMetas(metadata).get(cx.name)!;
-      const skipped = (optional && _isNil(value)) || (validateIf && !validateIf(value));
-      const message = skipped ? undefined : check(value, name);
-      if (message !== undefined) {
-        throw new ValidationError(name, message);
-      }
-      return value;
-    };
-  };
-}
+const fieldDecorator = (check: NonNullable<Condition['check']>) => addCondition({ check });
 
 /** A validator failing with `${field} ${message}`. */
 function rule(test: (value: unknown) => boolean, message: string) {
@@ -85,18 +63,18 @@ export function Validate(fn: (value: unknown) => any, message?: string) {
  * Works regardless of decorator order.
  */
 export function IsOptional() {
-  return fieldMeta({ optional: true });
+  return addCondition({ optional: true });
 }
 
 /**
  * Conditionally skip all other validation decorators on this field.
- * The condition is evaluated with the field value when the class is constructed.
+ * The condition is evaluated with the field value during validation.
  */
 export function ValidateIf(condition: (value: unknown) => boolean) {
   if (typeof condition !== 'function') {
     throw new Error('ValidateIf decorator requires a function');
   }
-  return fieldMeta({ validateIf: condition });
+  return addCondition({ when: condition });
 }
 
 /** Checks that the value is not `null` or `undefined`. */
@@ -407,17 +385,9 @@ export interface ValidateNestedOptions {
   each?: boolean;
 }
 
-/** Re-runs the field validators of an existing instance against its current values. */
-function revalidate(instance: Record<PropertyKey, unknown>) {
-  const cls: unknown = instance.constructor;
-  if (getClassMetadata(cls)) {
-    construct(cls as new () => unknown, instance);
-  }
-}
-
 /**
- * Validates nested objects. Combined with `@Type(() => ChildDto)` the nested plain value
- * is converted to a DTO first, so its own decorators run during construction.
+ * Validates nested objects. Combine with `@Type(() => ChildDto)` to convert the nested
+ * plain value to a DTO first.
  */
 export function ValidateNested(options?: ValidateNestedOptions) {
   const each = options?.each === true;
@@ -433,7 +403,7 @@ export function ValidateNested(options?: ValidateNestedOptions) {
       if (!_isRecord(item)) {
         return `${name} must be an object`;
       }
-      revalidate(item);
+      validate(item);
     }
     return undefined;
   });

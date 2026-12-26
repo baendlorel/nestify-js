@@ -33,6 +33,9 @@
     "email": "futami16237@gmail.com"
   },
   "license": "MIT",
+  "dependencies": {
+    "@nestify-js/shared": "workspace:*"
+  },
   "devDependencies": {
     "@rollup/plugin-replace": "^6.0.3",
     "@types/node": "^26.1.0"
