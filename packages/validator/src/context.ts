@@ -1,49 +1,25 @@
-/**
- * Internal bridge between the transformer and the field validation decorators.
- *
- * `plainToInstance` computes every field value (including `@Type` / `@Transform`
- * results) before constructing the class. While the constructor runs, decorator
- * field initializers read those values from this stack instead of the declared
- * initial value, so validation always sees the input value.
- */
-interface TransformFrame {
-  metadata: object;
-  values: Map<PropertyKey, unknown>;
-}
-
-const frames: TransformFrame[] = [];
+import { getClassMetadata } from './metadata.js';
 
 /**
- * Checks whether `ancestor` is the same object as `descendant` or appears in its prototype chain.
- * Class metadata inherits from its parent class metadata, so a parent field decorator
- * runs with the parent metadata object while the frame carries the child metadata object.
+ * Field validators run inside field initializers, which only see the declared initial value.
+ * While `construct` runs, they read the input value from this frame instead.
  */
-function isMetadataAncestor(ancestor: object, descendant: object): boolean {
-  let current: object | null = descendant;
-  while (current) {
-    if (current === ancestor) {
-      return true;
-    }
-    current = Object.getPrototypeOf(current) as object | null;
-  }
-  return false;
-}
+let frame: { metadata: object | undefined; values: Record<PropertyKey, unknown> } | undefined;
 
-export function withTransformFrame<T>(metadata: object, values: Map<PropertyKey, unknown>, run: () => T): T {
-  frames.push({ metadata, values });
+/** Instantiate `cls`, validating `values` instead of the declared initial values. */
+export function construct<T>(cls: new (...args: any[]) => T, values: Record<PropertyKey, unknown>): T {
+  const previous = frame;
+  frame = { metadata: getClassMetadata(cls), values };
   try {
-    return run();
+    return new cls();
   } finally {
-    frames.pop();
+    frame = previous;
   }
 }
 
-export function readInjectedValue(metadata: object, name: PropertyKey, fallback: unknown): unknown {
-  for (let i = frames.length - 1; i >= 0; i--) {
-    const frame = frames[i];
-    if (isMetadataAncestor(metadata, frame.metadata)) {
-      return frame.values.has(name) ? frame.values.get(name) : fallback;
-    }
-  }
-  return fallback;
+export function readInjected(metadata: object, name: PropertyKey, fallback: unknown): unknown {
+  // A parent field decorator holds the parent metadata, which is on the prototype chain of the child's.
+  const matches =
+    frame && (frame.metadata === metadata || Object.prototype.isPrototypeOf.call(metadata, frame.metadata ?? {}));
+  return matches && Object.hasOwn(frame!.values, name) ? frame!.values[name] : fallback;
 }

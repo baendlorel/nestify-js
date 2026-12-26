@@ -1,17 +1,17 @@
-import { withTransformFrame } from './context.js';
+import { construct } from './context.js';
 import {
+  fieldMeta,
   getClassMetadata,
   getFieldMetas,
-  updateFieldMeta,
   type ExposeOptions,
   type FieldMeta,
+  type TransformationType,
   type TransformFn,
   type TransformOptions,
 } from './metadata.js';
+import { isRecord } from './utils.js';
 
 export type { ExposeOptions, TransformFn, TransformFnParams, TransformOptions } from './metadata.js';
-
-const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
 export interface TypeOptions {
   /**
@@ -45,19 +45,10 @@ export function Transform(fn: TransformFn, options?: TransformOptions) {
   if (typeof fn !== 'function') {
     throw new Error('Transform decorator requires a function');
   }
-  if (options !== undefined && !isObject(options)) {
-    throw new Error('Transform decorator options must be an object');
-  }
-  if (options?.toClassOnly && options?.toPlainOnly) {
+  if (options?.toClassOnly && options.toPlainOnly) {
     throw new Error('Transform decorator options cannot set both toClassOnly and toPlainOnly');
   }
-  if (options?.groups !== undefined && !Array.isArray(options.groups)) {
-    throw new Error('Transform decorator groups must be an array');
-  }
-
-  return function (_: undefined, cx: ClassFieldDecoratorContext) {
-    updateFieldMeta(cx.metadata as object, cx.name, { transform: fn, transformOptions: options });
-  };
+  return fieldMeta({ transform: fn, transformOptions: options });
 }
 
 /**
@@ -75,186 +66,108 @@ export function Type(type: () => unknown, options?: TypeOptions) {
   if (typeof type !== 'function') {
     throw new Error('Type decorator requires a function');
   }
-  if (options !== undefined && !isObject(options)) {
-    throw new Error('Type decorator options must be an object');
-  }
-  if (options?.each !== undefined && typeof options.each !== 'boolean') {
-    throw new Error('Type decorator each option must be a boolean');
-  }
-
-  return function (_: undefined, cx: ClassFieldDecoratorContext) {
-    updateFieldMeta(cx.metadata as object, cx.name, { type, typeEach: options?.each === true });
-  };
+  return fieldMeta({ type, typeEach: options?.each === true });
 }
 
 /**
  * Expose a property with an external name during plain <-> class conversion.
  */
 export function Expose(options?: ExposeOptions) {
-  if (options !== undefined && !isObject(options)) {
-    throw new Error('Expose decorator options must be an object');
-  }
-  if (options?.name !== undefined && typeof options.name !== 'string' && typeof options.name !== 'function') {
-    throw new Error('Expose decorator name must be a string or function');
-  }
-
-  return function (_: undefined, cx: ClassFieldDecoratorContext) {
-    updateFieldMeta(cx.metadata as object, cx.name, {
-      expose: true,
-      exposeName: options?.name,
-    });
-  };
+  return fieldMeta({ expose: true, exposeName: options?.name });
 }
 
 /**
  * Exclude a property when converting a class instance to a plain object.
  */
 export function Exclude() {
-  return function (_: undefined, cx: ClassFieldDecoratorContext) {
-    updateFieldMeta(cx.metadata as object, cx.name, { exclude: true });
-  };
+  return fieldMeta({ exclude: true });
 }
 
-function resolveExposeName(
-  name: string | ((obj: any) => string) | undefined,
-  obj: object,
-): PropertyKey | undefined {
-  if (name === undefined) {
-    return undefined;
+function exposedKey(meta: FieldMeta | undefined, key: PropertyKey, obj: object): PropertyKey {
+  const name = meta?.exposeName;
+  if (typeof name !== 'function') {
+    return name ?? key;
   }
-  if (typeof name === 'function') {
-    const result = name(obj);
-    if (typeof result !== 'string') {
-      throw new Error('Expose decorator name function must return a string');
-    }
-    return result;
+  const result = name(obj);
+  if (typeof result !== 'string') {
+    throw new Error('Expose decorator name function must return a string');
   }
-  return name;
+  return result;
 }
 
-function shouldRunTransform(meta: FieldMeta, type: 'plainToClass' | 'classToPlain', options: { groups?: string[] }) {
-  const transformOptions = meta.transformOptions;
-  if (!transformOptions) {
-    return true;
-  }
-  if (type === 'plainToClass' && transformOptions.toPlainOnly) {
-    return false;
-  }
-  if (type === 'classToPlain' && transformOptions.toClassOnly) {
-    return false;
-  }
-  if (transformOptions.groups && transformOptions.groups.length > 0) {
-    const active = options.groups ?? [];
-    return transformOptions.groups.some((group) => active.includes(group));
-  }
-  return true;
+/** The field's transform, if it applies to this direction and the active groups. */
+function activeTransform(
+  meta: FieldMeta | undefined,
+  type: TransformationType,
+  { groups: active = [] }: { groups?: string[] },
+): TransformFn | undefined {
+  const { toClassOnly, toPlainOnly, groups } = meta?.transformOptions ?? {};
+  const wrongDirection = type === 'plainToClass' ? toPlainOnly : toClassOnly;
+  const wrongGroup = groups?.length && !groups.some((group) => active.includes(group));
+  return wrongDirection || wrongGroup ? undefined : meta?.transform;
 }
 
-function convertSingle(type: unknown, value: unknown, options: PlainToInstanceOptions): unknown {
+function convert(type: unknown, value: unknown, options: PlainToInstanceOptions): unknown {
   if (value === undefined || value === null) {
     return value;
   }
+  if (type === String || type === Number || type === Boolean) {
+    return (type as (value: unknown) => unknown)(value);
+  }
   if (type === Date) {
-    if (value instanceof Date) {
-      return value;
-    }
-    if (typeof value === 'string' || typeof value === 'number') {
-      return new Date(value);
-    }
-    return value;
+    return typeof value === 'string' || typeof value === 'number' ? new Date(value) : value;
   }
-  if (type === String) {
-    return typeof value === 'string' ? value : String(value);
-  }
-  if (type === Number) {
-    return typeof value === 'number' ? value : Number(value);
-  }
-  if (type === Boolean) {
-    return typeof value === 'boolean' ? value : Boolean(value);
-  }
-  if (typeof type === 'function') {
-    if (value instanceof type) {
-      return value;
-    }
-    if (isObject(value) && !Array.isArray(value)) {
-      return plainToInstance(type as new (...args: any[]) => unknown, value, options);
-    }
+  if (typeof type === 'function' && !(value instanceof type)) {
+    return toClassSingle(type as new (...args: any[]) => unknown, value, options);
   }
   return value;
 }
 
-function convertValue(type: () => unknown, value: unknown, each: boolean, options: PlainToInstanceOptions) {
-  if (value === undefined || value === null) {
-    return value;
+function convertTyped(meta: FieldMeta, value: unknown, options: PlainToInstanceOptions): unknown {
+  const type = meta.type!();
+  if (!meta.typeEach) {
+    return convert(type, value, options);
   }
-  const resolvedType = type();
-  if (each) {
-    if (!Array.isArray(value)) {
-      return value;
-    }
-    return value.map((item) => convertSingle(resolvedType, item, options));
-  }
-  return convertSingle(resolvedType, value, options);
+  return Array.isArray(value) ? value.map((item) => convert(type, item, options)) : value;
 }
 
 function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, options: PlainToInstanceOptions): T {
-  if (!isObject(plain) || Array.isArray(plain)) {
+  if (!isRecord(plain)) {
     return plain as T;
   }
 
-  const metadata = getClassMetadata(cls);
-  const metas = getFieldMetas(cls);
-  const values = new Map<PropertyKey, unknown>();
+  const metas = getFieldMetas(getClassMetadata(cls));
+  const values: Record<PropertyKey, unknown> = Object.create(null);
   const consumed = new Set<PropertyKey>();
-  const source = plain as Record<PropertyKey, unknown>;
 
   for (const [key, meta] of metas) {
-    const exposeName = resolveExposeName(meta.exposeName, plain);
-    const sourceKey = exposeName !== undefined ? exposeName : key;
-    if (!Object.prototype.hasOwnProperty.call(source, sourceKey)) {
+    const sourceKey = exposedKey(meta, key, plain);
+    if (!Object.hasOwn(plain, sourceKey)) {
       continue;
     }
     consumed.add(sourceKey);
 
-    let value: unknown = source[sourceKey];
-    if (meta.type) {
-      value = convertValue(meta.type, value, meta.typeEach === true, options);
-    }
-    if (meta.transform && shouldRunTransform(meta, 'plainToClass', options)) {
-      value = meta.transform({
-        value,
-        key,
-        obj: plain,
-        type: 'plainToClass',
-        options: options as Record<string, unknown>,
-      });
-    }
-    values.set(key, value);
+    const value = meta.type ? convertTyped(meta, plain[sourceKey], options) : plain[sourceKey];
+    const transform = activeTransform(meta, 'plainToClass', options);
+    values[key] = transform
+      ? transform({ value, key, obj: plain, type: 'plainToClass', options: options as Record<string, unknown> })
+      : value;
   }
 
   if (!options.excludeExtraneousValues) {
-    for (const key of Reflect.ownKeys(source)) {
-      if (consumed.has(key) || metas.has(key)) {
-        continue;
-      }
-      values.set(key, source[key]);
-    }
-  }
-
-  const instance = metadata
-    ? withTransformFrame(metadata, values, () => new cls())
-    : new cls();
-
-  if (isObject(instance)) {
-    for (const [key, value] of values) {
-      try {
-        (instance as Record<PropertyKey, unknown>)[key] = value;
-      } catch {
-        // Ignore read-only properties; their decorator initializers may already have set them.
+    for (const key of Reflect.ownKeys(plain)) {
+      if (!consumed.has(key) && !metas.has(key)) {
+        values[key] = plain[key];
       }
     }
   }
 
+  const instance = construct(cls, values);
+  // Fields without validators did not receive their value during construction.
+  for (const key of Reflect.ownKeys(values)) {
+    // Unlike assignment, `Reflect.set` does not throw on read-only properties.
+    Reflect.set(instance as object, key, values[key]);
+  }
   return instance;
 }
 
@@ -287,44 +200,37 @@ export function plainToInstance<T>(
   return toClassSingle(cls, plain, options);
 }
 
-function toPlainValue(value: unknown, options: InstanceToPlainOptions, seen: WeakSet<object>): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => toPlainValue(item, options, seen));
-  }
-  if (!isObject(value) || value instanceof Date) {
+/**
+ * @param seen converted result of every visited object, so that repeated and circular
+ *   references never fall back to the raw instance (which would leak excluded fields).
+ */
+function toPlain(value: unknown, options: InstanceToPlainOptions, seen: Map<object, unknown>): unknown {
+  if (typeof value !== 'object' || value === null || value instanceof Date) {
     return value;
   }
-  const proto = Object.getPrototypeOf(value);
-  if (proto === Object.prototype || proto === null) {
-    const result: Record<PropertyKey, unknown> = {};
-    for (const key of Reflect.ownKeys(value)) {
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (descriptor && !descriptor.enumerable) {
-        continue;
-      }
-      result[key] = toPlainValue((value as Record<PropertyKey, unknown>)[key], options, seen);
-    }
-    return result;
-  }
-  return instanceToPlainInternal(value, options, seen);
-}
-
-function instanceToPlainInternal(value: object, options: InstanceToPlainOptions, seen: WeakSet<object>): unknown {
   if (seen.has(value)) {
-    return value;
+    return seen.get(value);
   }
-  seen.add(value);
 
-  const cls = value.constructor;
-  const metas = getFieldMetas(cls);
+  if (Array.isArray(value)) {
+    const items: unknown[] = [];
+    seen.set(value, items);
+    for (const item of value) {
+      items.push(toPlain(item, options, seen));
+    }
+    return items;
+  }
+
   const result: Record<PropertyKey, unknown> = {};
+  seen.set(value, result);
+
+  const proto = Object.getPrototypeOf(value);
+  const isPlainObject = proto === Object.prototype || proto === null;
+  const metas = getFieldMetas(getClassMetadata(proto?.constructor));
 
   for (const key of Reflect.ownKeys(value)) {
-    if (typeof key === 'symbol') {
-      continue;
-    }
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (descriptor && !descriptor.enumerable) {
+    // Symbol keys are only kept on plain objects.
+    if (!Object.prototype.propertyIsEnumerable.call(value, key) || (typeof key === 'symbol' && !isPlainObject)) {
       continue;
     }
     const meta = metas.get(key);
@@ -332,20 +238,13 @@ function instanceToPlainInternal(value: object, options: InstanceToPlainOptions,
       continue;
     }
 
-    let fieldValue = (value as Record<PropertyKey, unknown>)[key];
-    fieldValue = toPlainValue(fieldValue, options, seen);
-    if (meta?.transform && shouldRunTransform(meta, 'classToPlain', options)) {
-      fieldValue = meta.transform({
-        value: fieldValue,
-        key,
-        obj: value,
-        type: 'classToPlain',
-        options: options as Record<string, unknown>,
-      });
+    let field = toPlain((value as Record<PropertyKey, unknown>)[key], options, seen);
+    const transform = activeTransform(meta, 'classToPlain', options);
+    if (transform) {
+      const params = { value: field, key, obj: value, options: options as Record<string, unknown> };
+      field = toPlain(transform({ ...params, type: 'classToPlain' }), options, seen);
     }
-    fieldValue = toPlainValue(fieldValue, options, seen);
-    const exposedName = resolveExposeName(meta?.exposeName, value);
-    result[exposedName !== undefined ? exposedName : key] = fieldValue;
+    result[exposedKey(meta, key, value)] = field;
   }
   return result;
 }
@@ -357,5 +256,5 @@ function instanceToPlainInternal(value: object, options: InstanceToPlainOptions,
 export function instanceToPlain<T>(instance: T[], options?: InstanceToPlainOptions): unknown[];
 export function instanceToPlain<T>(instance: T, options?: InstanceToPlainOptions): unknown;
 export function instanceToPlain<T>(instance: T, options: InstanceToPlainOptions = {}): unknown {
-  return toPlainValue(instance, options, new WeakSet());
+  return toPlain(instance, options, new Map());
 }

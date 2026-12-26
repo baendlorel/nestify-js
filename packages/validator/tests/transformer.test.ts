@@ -245,6 +245,74 @@ describe('plainToInstance / instanceToPlain', () => {
     );
   });
 
+  it('never leaks @Exclude fields through repeated or circular references', () => {
+    class Account {
+      @Exclude()
+      password = 'secret';
+
+      self?: Account;
+    }
+
+    const account = new Account();
+    expect(instanceToPlain([account, account])).toEqual([{}, {}]);
+
+    account.self = account;
+    const plain = instanceToPlain(account) as Record<string, unknown>;
+    expect(plain.self).toBe(plain);
+    expect(plain.password).toBeUndefined();
+  });
+
+  it('validates nested instances without converting them again', () => {
+    class Item {
+      @Expose({ name: 'item_name' })
+      @Transform(({ value }) => `${value}!`)
+      @IsString()
+      name!: string;
+    }
+    class Wrapper {
+      @Type(() => Item)
+      @ValidateNested()
+      item!: Item;
+    }
+
+    expect(plainToInstance(Wrapper, { item: { item_name: 'a' } }).item.name).toBe('a!');
+  });
+
+  it('honors @ValidateIf and rejects array / non-array mismatches in @ValidateNested', () => {
+    class Skipped {
+      @ValidateIf(() => false)
+      @ValidateNested()
+      item!: unknown;
+    }
+    class Single {
+      @ValidateNested()
+      item!: unknown;
+    }
+    class Many {
+      @ValidateNested({ each: true })
+      items!: unknown;
+    }
+
+    expect(plainToInstance(Skipped, { item: 1 }).item).toBe(1);
+    expect(expectValidationError(() => plainToInstance(Single, { item: [] })).message).toBe('item must be an object');
+    expect(expectValidationError(() => plainToInstance(Many, { items: 'a' })).message).toBe('items must be an array');
+  });
+
+  it('inherits parent validators without leaking child fields into the parent', () => {
+    class Parent {
+      @IsInt()
+      id!: number;
+    }
+    class Child extends Parent {
+      @IsString()
+      name!: string;
+    }
+
+    expect(expectValidationError(() => plainToInstance(Child, { id: 'x', name: 'a' })).field).toBe('id');
+    expect(expectValidationError(() => plainToInstance(Child, { id: 1, name: 2 })).field).toBe('name');
+    expect(() => plainToInstance(Parent, { id: 1, name: 2 })).not.toThrow();
+  });
+
   it('validates a class instance copy and rejects non-object nested values', () => {
     class Wrapper {
       @ValidateNested()

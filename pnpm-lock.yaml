@@ -148,10 +148,6 @@ importers:
         version: 6.0.3
 
   packages/validator:
-    dependencies:
-      '@nestify-js/core':
-        specifier: workspace:*
-        version: link:../core
     devDependencies:
       '@rollup/plugin-replace':
         specifier: ^6.0.3
