@@ -77,9 +77,10 @@ export function metaSetDescription(context: ClassMethodDecoratorContext, descrip
 
 /**
  * Metadata is stored at: `class[sym.metadata][sym.root][sym.route][context.name][sym.route.args]`
+ * Overwrites any previous @Args / @Body / @Params / @Query on the same method.
  */
-export function metaSetHandlerArgs(context: ClassMethodDecoratorContext, propertyPaths: string[][]) {
-  return _metaSet(context, [sym.route.root, context.name, sym.route.args], propertyPaths);
+export function metaSetArgs(context: ClassMethodDecoratorContext, meta: import('@core/types/index.js').ArgsMeta) {
+  return _metaSet(context, [sym.route.root, context.name, sym.route.args], meta);
 }
 
 /**

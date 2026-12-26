@@ -1,4 +1,4 @@
-import { _isArray, _isNil, _isRecord } from '@nestify-js/shared';
+import { _isArray, _isNil, _isRecord, _set } from '@nestify-js/shared';
 import {
   fieldMeta,
   fieldMetas,
@@ -149,8 +149,8 @@ function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, option
 
     const value = meta.type ? convertTyped(meta, plain[sourceKey], options) : plain[sourceKey];
     const transform = activeTransform(meta, 'plainToClass', options);
-    // Unlike assignment, `Reflect.set` does not throw on read-only properties.
-    Reflect.set(
+    // Unlike assignment, `_set` does not throw on read-only properties.
+    _set(
       instance,
       key,
       transform
@@ -163,8 +163,16 @@ function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, option
     for (const key of Reflect.ownKeys(plain)) {
       // Assigning `__proto__` would replace the prototype and with it the validation rules.
       if (!consumed.has(key) && !Object.hasOwn(metas, key) && key !== '__proto__') {
-        Reflect.set(instance, key, plain[key]);
+        _set(instance, key, plain[key]);
       }
+    }
+  }
+
+  // Apply dynamic defaults for optional fields whose value is still nil.
+  for (const key of Reflect.ownKeys(metas)) {
+    const meta = metas[key];
+    if (meta.optional && meta.defaultValue && _isNil((instance as Record<PropertyKey, unknown>)[key])) {
+      _set(instance, key, meta.defaultValue(plain));
     }
   }
 

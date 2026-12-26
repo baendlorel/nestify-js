@@ -18,12 +18,7 @@ import { createGuard } from './middlewares/guard.js';
 import { createFilter } from './middlewares/filter.js';
 import { createPipe } from './middlewares/pipe.js';
 import { createInterceptor } from './middlewares/interceptor.js';
-import { PipeBody } from '@core/pipes/body.pipe.js';
-import { PipeParams } from '@core/pipes/params.pipe.js';
-import { PipeQuery } from '@core/pipes/query.pipe.js';
-import { NestifyError } from '@core/asserts/error.js';
-import type { PipeOptions } from '@core/types/middleware.js';
-import ph from '@core/register/provider.js';
+import { compileArgsPlan } from './args.js';
 
 function concatRoute(...routes: string[][]): string {
   const flatRoutes = routes
@@ -34,40 +29,7 @@ function concatRoute(...routes: string[][]): string {
   if (flatRoutes.length === 0) {
     return '/';
   }
-  // FIXED 注册标准的无尾斜杠 URL（根路由为 `/`）；尾斜杠差异由 router 统一忽略，避免出现只注册 `/a/b/` 的情况。
   return '/' + flatRoutes.join('/');
-}
-
-function getPipePart(app: NestifyInstance, pipeToken: PipeOptions['pipe']) {
-  const instance = app.injector.get(pipeToken);
-  if (instance instanceof PipeBody) {
-    return 'body';
-  }
-  if (instance instanceof PipeParams) {
-    return 'params';
-  }
-  if (instance instanceof PipeQuery) {
-    return 'querystring';
-  }
-  return undefined;
-}
-
-const requestParts = ['body', 'params', 'querystring', 'headers'] as const;
-
-function assertPipeSchemas(app: NestifyInstance, pipes: PipeOptions[], route: string) {
-  for (const { pipe, schema } of pipes) {
-    if (!schema) {
-      continue;
-    }
-    const part = getPipePart(app, pipe);
-    for (const key of requestParts) {
-      if (schema[key] !== undefined && key !== part) {
-        throw new NestifyError(
-          `Route ${route}: schema.${key} is not validated by ${ph.getName(pipe)}; use the corresponding built-in pipe`,
-        );
-      }
-    }
-  }
 }
 
 const registeredControllers = new WeakMap<NestifyInstance, Map<Constructor, Set<string>>>();
@@ -85,10 +47,7 @@ export function registerController(app: NestifyInstance, controller: Constructor
     prefixes.set(controller, registeredPrefixes);
   }
 
-  // FIXED 去重键由「controller 类」改为「controller + 生效的路由前缀」：
-  // 同一 controller 可以在多个模块(不同前缀)下各注册一次(与 NestJS 一致)，前缀相同仍只注册一次，避免路由重复注册。
   const controllerPrefix = metaGetController(controller).prefix;
-  // ! Empty segments come from modules without a prefix, normalize them before comparing
   const prefixKey = concatRoute(modulePrefix, controllerPrefix, []);
   if (registeredPrefixes.has(prefixKey)) {
     return;
@@ -110,23 +69,24 @@ export function registerController(app: NestifyInstance, controller: Constructor
 
     // Get the original method from the instance
     const origin = (...args: any[]) => instance[field](...args);
-    // & Must have same name as before, then metadata can be accessed correctly
     _define(origin, 'name', { value: field, configurable: true });
 
     const interceptor = createInterceptor(app, getInterceptors(field));
     const guard = createGuard(app, getGuards(field));
     const filter = createFilter(app, getFilters(field));
     const pipes = getPipes(field);
-    assertPipeSchemas(app, pipes, url);
     const pipe = createPipe(app, pipes);
+
+    // Compile @Args plan once at registration time.
+    const argsMeta = routeConfig[sym.route.args];
+    const argsPlan = argsMeta ? compileArgsPlan(argsMeta) : undefined;
 
     const firstMethodPipe = metaGetFirstMethodPipe(controller, field);
     const firstMethodPipeSchema = firstMethodPipe?.schema;
     const description = routeConfig[sym.route.description];
     const schema = firstMethodPipeSchema || description ? { ...firstMethodPipeSchema, ...description } : undefined;
 
-    // Pass the original method (with correct name) and instance for 'this' binding
-    const handler = createHandler(controller, origin, { interceptor, guard, filter, pipe });
+    const handler = createHandler(controller, origin, { interceptor, guard, filter, pipe }, argsPlan);
 
     app.log.debug(`Register - ${url} (${method.toUpperCase()})`);
 

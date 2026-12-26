@@ -104,7 +104,7 @@ describe('@Description', () => {
     class ControllerClass {
       @Post()
       @Description({ summary: 'Create one', description: 'Creates a single user', tags: ['users', 'write'] })
-      @Body({ type: 'object', required: ['name'] })
+      @Body()
       create() {
         return 'ok';
       }
@@ -121,7 +121,6 @@ describe('@Description', () => {
         summary: 'Create one',
         description: 'Creates a single user',
         tags: ['users', 'write'],
-        body: { type: 'object', required: ['name'] },
       });
     } finally {
       await app.close();

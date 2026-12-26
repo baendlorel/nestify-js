@@ -1,135 +1,94 @@
 import { describe, it, expect } from 'vitest';
-
-import { Body, Params, Query, Raw, Ip, PipeBody, PipeParams, PipeQuery, PipeIp, PipeRaw } from '@nestify-js/core';
-import type { PipeOptions } from '@nestify-js/core';
+import { Body, Params, Query, Args } from '@core/index.js';
 import { sym } from '@nestify-js/shared';
 import { metaGet } from '@core/register/meta.js';
+import type { ArgsMeta } from '@core/types/index.js';
 
-/** Read method-level pipe metadata set by @UsePipes */
-function getMethodPipes(cls: any, methodName: string): PipeOptions[] | undefined {
-  return metaGet<PipeOptions[]>(cls, [sym.pipe.handler, methodName]);
+function getArgsMeta(cls: any, methodName: string): ArgsMeta | undefined {
+  return metaGet<ArgsMeta>(cls, [sym.route.root, methodName, sym.route.args]);
 }
 
-describe('Pipe decorators — metadata verification', () => {
-  describe('@Body', () => {
-    it('should set pipe metadata with PipeBody and correct schema field', () => {
-      class Ctrl {
-        @Body()
-        handler() {}
-      }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      expect(pipes).toHaveLength(1);
-      expect(pipes![0].pipe).toBe(PipeBody);
-    });
-
-    it('should merge input schema into body field', () => {
-      const inputSchema = { type: 'object' as const, properties: { name: { type: 'string' } } };
-      class Ctrl {
-        @Body(inputSchema)
-        handler() {}
-      }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      expect(pipes![0].schema).toEqual({ body: inputSchema });
-    });
-
-    it('should set response schema when ok schema is provided', () => {
-      const inputSchema = { type: 'object' as const };
-      const okSchema = { type: 'string' as const };
-      class Ctrl {
-        @Body(inputSchema, okSchema)
-        handler() {}
-      }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      expect(pipes![0].schema).toEqual({
-        body: inputSchema,
-        response: { 200: okSchema },
-      });
-    });
+describe('@Args / @Body / @Params / @Query metadata', () => {
+  it('@Args stores spec without unwrap', () => {
+    class Ctrl {
+      @Args({ body: true, query: true })
+      handler() {}
+    }
+    const meta = getArgsMeta(Ctrl, 'handler');
+    expect(meta).toEqual({ spec: { body: true, query: true } });
+    expect(meta!.unwrap).toBeUndefined();
   });
 
-  describe('@Params', () => {
-    it('should set pipe metadata with PipeParams', () => {
-      class Ctrl {
-        @Params()
-        handler() {}
-      }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      expect(pipes).toHaveLength(1);
-      expect(pipes![0].pipe).toBe(PipeParams);
-    });
-
-    it('should merge input schema into params field', () => {
-      const schema = { type: 'object' as const };
-      class Ctrl {
-        @Params(schema)
-        handler() {}
-      }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      expect(pipes![0].schema).toEqual({ params: schema });
-    });
+  it('@Body() defaults to true and unwraps body', () => {
+    class Ctrl {
+      @Body()
+      handler() {}
+    }
+    expect(getArgsMeta(Ctrl, 'handler')).toEqual({ spec: { body: true }, unwrap: 'body' });
   });
 
-  describe('@Query', () => {
-    it('should set pipe metadata with PipeQuery', () => {
-      class Ctrl {
-        @Query()
-        handler() {}
-      }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      expect(pipes).toHaveLength(1);
-      expect(pipes![0].pipe).toBe(PipeQuery);
-    });
-
-    it('should merge input schema into querystring field', () => {
-      const schema = { type: 'object' as const };
-      class Ctrl {
-        @Query(schema)
-        handler() {}
-      }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      expect(pipes![0].schema).toEqual({ querystring: schema });
-    });
+  it('@Body(true) is explicit raw', () => {
+    class Ctrl {
+      @Body(true)
+      handler() {}
+    }
+    expect(getArgsMeta(Ctrl, 'handler')).toEqual({ spec: { body: true }, unwrap: 'body' });
   });
 
-  describe('@Raw', () => {
-    it('should set pipe metadata with PipeRaw without schema', () => {
-      class Ctrl {
-        @Raw()
-        handler() {}
-      }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      expect(pipes).toHaveLength(1);
-      expect(pipes![0].pipe).toBe(PipeRaw);
-      expect(pipes![0].schema).toBeUndefined();
-    });
+  it('@Params() defaults to true and unwraps params', () => {
+    class Ctrl {
+      @Params()
+      handler() {}
+    }
+    expect(getArgsMeta(Ctrl, 'handler')).toEqual({ spec: { params: true }, unwrap: 'params' });
   });
 
-  describe('@Ip', () => {
-    it('should set pipe metadata with PipeIp without schema', () => {
-      class Ctrl {
-        @Ip()
-        handler() {}
-      }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      expect(pipes).toHaveLength(1);
-      expect(pipes![0].pipe).toBe(PipeIp);
-      expect(pipes![0].schema).toBeUndefined();
-    });
+  it('@Query() defaults to true and unwraps query', () => {
+    class Ctrl {
+      @Query()
+      handler() {}
+    }
+    expect(getArgsMeta(Ctrl, 'handler')).toEqual({ spec: { query: true }, unwrap: 'query' });
   });
 
-  describe('multiple decorators on the same method', () => {
-    it('should accumulate pipe options in order', () => {
+  it('@Body with extractor function', () => {
+    const fn = (req: any) => req.body.nested;
+    class Ctrl {
+      @Body(fn)
+      handler() {}
+    }
+    const meta = getArgsMeta(Ctrl, 'handler');
+    expect(meta!.spec.body).toBe(fn);
+    expect(meta!.unwrap).toBe('body');
+  });
+
+  it('last applied @Args overwrites earlier ones (topmost in source wins)', () => {
+    class Ctrl {
+      @Args({ body: true })
+      @Args({ query: true })
+      handler() {}
+    }
+    // Decorators apply bottom-up: @Args({query}) first, then @Args({body}) overwrites.
+    expect(getArgsMeta(Ctrl, 'handler')).toEqual({ spec: { body: true } });
+  });
+
+  it('@Args rejects true for non-reserved keys', () => {
+    expect(() => {
       class Ctrl {
-        @Body()
-        @Params()
+        @Args({ custom: true } as any)
         handler() {}
       }
-      const pipes = getMethodPipes(Ctrl, 'handler');
-      // FIXED 同级装饰器改为追加合并（对齐 NestJS extendArrayMetadata），不再相互覆盖
-      // Decorators apply bottom-up: @Params first, then @Body
-      expect(pipes).toHaveLength(2);
-      expect(pipes![0].pipe).toBe(PipeParams);
-      expect(pipes![1].pipe).toBe(PipeBody);
-    });
+      return Ctrl;
+    }).toThrow(/reserved keys/);
+  });
+
+  it('@Args rejects non-function, non-true source', () => {
+    expect(() => {
+      class Ctrl {
+        @Args({ body: 123 } as any)
+        handler() {}
+      }
+      return Ctrl;
+    }).toThrow(/must be true, a DTO class, or a function/);
   });
 });

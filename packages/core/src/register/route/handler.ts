@@ -7,6 +7,8 @@ import { expectArray } from '@core/asserts/index.js';
 import { ExecutionContext } from '@core/common/execution-context.js';
 import { NestifyInterceptorNextHandler } from '@core/decorators/middlewares/interceptor.js';
 import { runReverseInterceptors } from './middlewares/interceptor.js';
+import type { ArgsPlan } from './args.js';
+import { resolveArgs } from './args.js';
 
 interface MiddlewareGroup {
   guard: TaskifyAsync<GuardTask>;
@@ -15,7 +17,12 @@ interface MiddlewareGroup {
   filter: TaskifyAsync<FilterTask>;
 }
 
-export function createHandler(controller: Constructor, method: AnyFunction, middlewares: MiddlewareGroup) {
+export function createHandler(
+  controller: Constructor,
+  method: AnyFunction,
+  middlewares: MiddlewareGroup,
+  argsPlan?: ArgsPlan,
+) {
   const { guard, interceptor, pipe, filter } = middlewares;
   return async function (request: FastifyRequest, reply: FastifyReply) {
     const context = new ExecutionContext([request, reply], 'http', controller, method);
@@ -29,16 +36,25 @@ export function createHandler(controller: Constructor, method: AnyFunction, midd
       const interceptResult = await interceptor(context, new NestifyInterceptorNextHandler());
       interceptorHandlers = (interceptResult.results as NestifyInterceptorNextHandler[]) ?? [];
 
-      // Pipes
+      // Pipes (custom pipes still run for side effects / request mutation)
       const piped = await pipe(context, [], {});
-      if (piped.trivial) {
-        piped.value = [request, reply];
+
+      let callArgs: any[];
+      if (argsPlan) {
+        // @Args / @Body / @Params / @Query: resolve from request, ignore pipe return values.
+        const argsObj = await resolveArgs(argsPlan, request, reply);
+        callArgs = argsPlan.unwrap ? [argsObj[argsPlan.unwrap], request, reply] : [argsObj, request, reply];
+      } else if (piped.trivial) {
+        // No args decorator, no pipes: legacy (request, reply)
+        callArgs = [request, reply];
       } else {
+        // Custom pipes without @Args: pipe return value determines handler args.
         expectArray(piped.value, `Pipe must return an array, but got: ${String(piped)}`);
+        callArgs = piped.value;
       }
 
       // Controller method + interceptor leave
-      const result = await method(...piped.value);
+      const result = await method(...callArgs);
       const outcome = await runReverseInterceptors(interceptorHandlers, { ok: true, value: result });
       if (outcome.ok) {
         return outcome.value;
@@ -46,7 +62,6 @@ export function createHandler(controller: Constructor, method: AnyFunction, midd
 
       await filter(context, outcome.error);
     } catch (e) {
-      // FIXED 控制器 / pipe / guard 抛出的异常也会依次交给各拦截器的 `catch` 处理（对齐 NestJS 的 catchError），未被恢复时再进入 filter。
       const outcome = await runReverseInterceptors(interceptorHandlers, { ok: false, error: e });
       if (outcome.ok) {
         return outcome.value;

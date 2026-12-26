@@ -1,24 +1,19 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import fastify from 'fastify';
 
-import { apply, Controller, Post, Body, Module, Pipe, UsePipes } from '../src/index.js';
-import { injector } from '../../core/src/register/lazy-injector.js';
-import type { NestifyPipe, ExecutionContext, PipeFullSchema } from '../src/index.js';
+import { apply, Controller, Post, Body, Module, Pipe, UsePipes, NestifyPipe } from '../src/index.js';
+import type { ExecutionContext, PipeFullSchema } from '../src/index.js';
 
 /** A custom pipe decorated by @Pipe but NOT registered in any module providers */
 @Pipe()
-class CustomPipe implements NestifyPipe {
+class CustomPipe extends NestifyPipe {
   async transform(context: ExecutionContext, input: any[], _schema?: PipeFullSchema) {
     return input;
   }
 }
 
 describe('auto-instantiation of internal middlewares', () => {
-  afterEach(() => {
-    injector.clear();
-  });
-
-  it('creates instances for built-in pipes without setup option', async () => {
+  it('@Body() works without any setup option', async () => {
     @Controller('api/auto')
     class TestController {
       @Post('echo')
@@ -34,11 +29,9 @@ describe('auto-instantiation of internal middlewares', () => {
     const app = fastify();
     await apply(app, { rootModule: AppModule });
 
-    expect(injector.get('PipeBody')).toBeTruthy();
-
     const response = await app.inject({
       method: 'POST',
-      url: '/api/auto/echo/',
+      url: '/api/auto/echo',
       payload: { name: 'test' },
     });
     expect(response.statusCode).toBe(200);
@@ -65,7 +58,8 @@ describe('auto-instantiation of internal middlewares', () => {
     await expect(apply(app, { rootModule: AppModule })).rejects.toThrow(
       /Cannot find class for token|_throw is not defined/,
     );
-    expect(injector.get('CustomPipe')).toBeFalsy();
+
+    await app.close();
   });
 
   it('creates instances for user-defined @Pipe classes registered in providers', async () => {
@@ -84,11 +78,10 @@ describe('auto-instantiation of internal middlewares', () => {
 
     const app = fastify();
     await apply(app, { rootModule: AppModule });
-    expect(injector.get('CustomPipe')).toBeTruthy();
 
     const response = await app.inject({
       method: 'POST',
-      url: '/api/registered/echo/',
+      url: '/api/registered/echo',
       payload: { name: 'test' },
     });
     expect(response.statusCode).toBe(200);

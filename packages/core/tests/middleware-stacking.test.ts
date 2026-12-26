@@ -21,6 +21,12 @@ import {
   UsePipes,
   nestify,
 } from '@core/index.js';
+import { IsString } from '@nestify-js/validator';
+
+class NameDto {
+  @IsString()
+  name!: string;
+}
 
 /**
  * Shared trace of every middleware that actually ran.
@@ -123,7 +129,7 @@ class StackedController {
   }
 
   @Post('body')
-  @Body({ type: 'object', properties: { name: { type: 'string' } }, required: ['name'] })
+  @Body(NameDto)
   @UsePipes(PipeCloser)
   body(payload: any) {
     return { payload, calls: [...calls] };

@@ -39,7 +39,8 @@
     "fastify": "^5.9.0",
     "node-cron": "^4.6.0",
     "reflect-deep": "^2.0.1",
-    "serial-task": "^1.2.2"
+    "serial-task": "^1.2.2",
+    "@nestify-js/validator": "workspace:*"
   },
   "devDependencies": {
     "@fastify/multipart": "^10.0.0"

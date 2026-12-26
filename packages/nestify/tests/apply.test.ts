@@ -1,15 +1,10 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import fastify from 'fastify';
 
 import { apply, Controller, Get, Post, Module, Body } from '../src/index.js';
-import { injector } from '@core/register/lazy-injector.js';
 
 describe('Nestify wrapper apply', () => {
-  afterEach(() => {
-    injector.clear();
-  });
-
-  it('should auto-register basic pipes and handle @Body correctly', async () => {
+  it('should handle @Body correctly', async () => {
     @Controller('api/test')
     class TestController {
       @Post('echo')
@@ -27,7 +22,7 @@ describe('Nestify wrapper apply', () => {
 
     const response = await app.inject({
       method: 'POST',
-      url: '/api/test/echo/',
+      url: '/api/test/echo',
       payload: { name: 'test', value: 42 },
     });
 
@@ -38,7 +33,7 @@ describe('Nestify wrapper apply', () => {
     await app.close();
   });
 
-  it('should handle GET requests without pipes', async () => {
+  it('should handle GET requests without args decorator', async () => {
     @Controller('api/simple')
     class SimpleController {
       @Get('hello')
@@ -55,7 +50,7 @@ describe('Nestify wrapper apply', () => {
 
     const response = await app.inject({
       method: 'GET',
-      url: '/api/simple/hello/',
+      url: '/api/simple/hello',
     });
 
     expect(response.statusCode).toBe(200);
@@ -85,7 +80,7 @@ describe('Nestify wrapper apply', () => {
 
     const response = await app.inject({
       method: 'GET',
-      url: '/api/custom/ping/',
+      url: '/api/custom/ping',
     });
 
     expect(response.statusCode).toBe(200);

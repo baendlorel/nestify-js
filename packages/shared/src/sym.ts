@@ -69,9 +69,10 @@ export namespace sym {
     export const description = Symbol('description');
 
     /**
-     * Stores property paths of the handler argument `request: FastifyRequest`
-     * - if the handler is decorated by `@Args('body.name','body.age')`, then the handler will be called as `handler(request.body.name, request.body.age, reply)`
-     * - `reply` will always be the last argument
+     * Stores the `@Args` spec (and unwrap flag for `@Body` / `@Params` / `@Query` sugar).
+     * - `@Args({ params: IdDto, query: true })` → `handler({ params, query }, request, reply)`
+     * - `@Body(Dto)` → `handler(body, request, reply)` (unwrap sugar)
+     * - No decorator → `handler(request, reply)`
      */
     export const args = Symbol('args');
   }

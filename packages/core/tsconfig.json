@@ -9,14 +9,30 @@
     "declaration": true,
     "declarationMap": true,
     "noEmit": false,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "outDir": "./dist",
     "rootDir": "..",
     "paths": {
-      "@core/*": ["./src/*"],
-      "@nestify-js/shared": ["../shared/src/index.ts"]
+      "@core/*": [
+        "./src/*"
+      ],
+      "@nestify-js/shared": [
+        "../shared/src/index.ts"
+      ],
+      "@nestify-js/validator": [
+        "../validator/src/index.ts"
+      ]
     }
   },
-  "include": ["**/*.ts", "../shared/**/*.ts"],
-  "exclude": ["node_modules", "dist"]
+  "include": [
+    "**/*.ts",
+    "../shared/**/*.ts",
+    "../validator/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
 }

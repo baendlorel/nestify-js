@@ -1,36 +1,44 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import fastify from 'fastify';
 
-import { apply, Controller, Get, Module, Pipe, Guard, UseGuards } from '../src/index.js';
-import { injector } from '@core/register/lazy-injector.js';
-import type { ExecutionContext } from '../src/index.js';
+import {
+  apply,
+  Controller,
+  Get,
+  Module,
+  Pipe,
+  Guard,
+  UseGuards,
+  NestifyPipe,
+  NestifyGuard,
+} from '../src/index.js';
+import type { ExecutionContext, PipeFullSchema } from '../src/index.js';
 
 const calls: string[] = [];
 
 @Pipe()
-class PipeA {
-  transform(_context: ExecutionContext, previousReturn: any) {
+class PipeA extends NestifyPipe {
+  transform(_context: ExecutionContext, input: any[], _schema?: PipeFullSchema) {
     calls.push('pipeA');
-    return previousReturn;
+    return input ?? [];
   }
 }
 @Pipe()
-class PipeB {
-  transform(_context: ExecutionContext) {
+class PipeB extends NestifyPipe {
+  transform(_context: ExecutionContext, input: any[], _schema?: PipeFullSchema) {
     calls.push('pipeB');
-    // last pipe returns the handler args
-    return [];
+    return input ?? [];
   }
 }
 @Guard()
-class GuardA {
+class GuardA extends NestifyGuard {
   canActivate(_context: ExecutionContext) {
     calls.push('guardA');
     return true;
   }
 }
 @Guard()
-class GuardB {
+class GuardB extends NestifyGuard {
   canActivate(_context: ExecutionContext) {
     calls.push('guardB');
     return true;
@@ -53,12 +61,11 @@ class T2Controller {
   }
 }
 
-@Module({ controllers: [TController, T2Controller] })
+@Module({ controllers: [TController, T2Controller], providers: [GuardB] })
 class AppModule {}
 
 describe('useGlobalXXX boot options', () => {
   afterEach(() => {
-    injector.clear();
     calls.length = 0;
   });
 
@@ -71,15 +78,13 @@ describe('useGlobalXXX boot options', () => {
       useGlobalGuards: [GuardA],
     });
 
-    const res = await app.inject({ method: 'GET', url: '/t/x/' });
+    const res = await app.inject({ method: 'GET', url: '/t/x' });
     expect(res.statusCode).toBe(200);
-    // guards first, in array order; then pipes, in array order
     expect(calls).toEqual(['guardA', 'pipeA', 'pipeB']);
 
     calls.length = 0;
-    const res2 = await app.inject({ method: 'GET', url: '/t2/y/' });
+    const res2 = await app.inject({ method: 'GET', url: '/t2/y' });
     expect(res2.statusCode).toBe(200);
-    // global guard runs before controller-level guard (registered via registerGlobalMiddlewares)
     expect(calls).toEqual(['guardA', 'guardB', 'pipeA', 'pipeB']);
 
     await app.close();

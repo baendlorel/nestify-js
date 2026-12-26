@@ -88,6 +88,8 @@ export interface FieldMeta {
   checks?: Rule[];
   /** Skip the checks when the value is `null` or `undefined`. */
   optional?: boolean;
+  /** When optional and the value is nil, call this with the raw plain object to produce a default. */
+  defaultValue?: (raw: any) => unknown;
   /** Skip the checks unless all of these return a truthy value. */
   when?: Array<(value: unknown) => boolean>;
   type?: () => unknown;

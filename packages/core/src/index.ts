@@ -3,6 +3,8 @@ export { Delete, Get, Patch, Post, Put, HttpMethod } from './decorators/router/h
 export { BodyLimit } from './decorators/router/body-limit.js';
 export { Description } from './decorators/router/description.js';
 export { Controller } from './decorators/router/controller.js';
+export { Args } from './decorators/router/args.js';
+export type { ArgSource, ArgsSpec, ArgsOf } from './decorators/router/args.js';
 
 export { Inject } from './decorators/inject.js';
 export { Injectable } from './decorators/injectable.js';
@@ -66,20 +68,8 @@ export type { NestifyBootOptions, NestifyPluginRegistration } from './register/n
 export { File, Files, PipeFile, UploadedFile } from './multipart/index.js';
 export type { MultipartFile, FileUploadOptions, FileUploadMeta } from './types/multipart.js';
 
-// preset pipe decorators
-export { Body, Params, Query, Raw, Ip } from './decorators/pipes.js';
-
-// preset pipe classes
-export { PipeBody } from './pipes/body.pipe.js';
-export { PipeParams } from './pipes/params.pipe.js';
-export { PipeQuery } from './pipes/query.pipe.js';
-export { PipeIp } from './pipes/ip.pipe.js';
-export { PipeRaw } from './pipes/raw.pipe.js';
-export { isBasicPipe } from './pipes/is-basic-pipe.js';
-export type { NestifyHttpPart } from './pipes/basic-transformer.js';
-
-// validation engine
-export { BasicTransformer, basicTransformer } from './pipes/basic-transformer.js';
+// request argument decorators (unwrap sugar for @Args)
+export { Body, Params, Query } from './decorators/pipes.js';
 
 // Cron jobs
 export { Cron, CronExpressions } from './schedule/cron.js';
