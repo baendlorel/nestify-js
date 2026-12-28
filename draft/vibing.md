@@ -40,3 +40,29 @@ nestjs里有类似于JWTGuard的守卫，你可以模仿之。请在src/auth下�
 2. 测试上传的文件上传到example/files文件夹中，此文件夹将加入gitignore
 3. 一定要包含src文件夹下代码的所有功能和特性，要全面展示
 4. css样式要极简，主要为测试所有特性的链接或按钮的列表
+
+---
+
+我们重新定义一下各个装饰器的功能：
+1、@Body Param Query 用于提取request里的对应字段
+如果Body(某个ValidatorclassDto)，那么会触发校验和转换
+校验和转换逻辑：由NestifyInstance上的
+nestifyValidationCompiler的值决定（目前没有，你要加）
+这个值默认可以接受我们自己的nestify-js/validator的类。
+
+2、@Body Param Query 提取出对应字段后，
+传入给Controller类的method的入参将会变成
+body/param/query , request , reply  3个
+也因此，这三个相互互斥，但不需要做额外代码来提醒
+只需要在readme中说好就行
+
+3、@Args({ [任意key]:Validator或true })
+传入给Controller类的method的入参将会变成
+{ [任意key]:对应值 } , request , reply  3个
+如果任意key为body、param、query，则可以只写true即可，
+这三个key是保留的，用于提取request里的对应字段；
+如果是任意key，则Validator必须提供，用于校验和转换对应字段的值。
+当然，Validator如果不规范，返回undefined是使用人的问题，无需专门写代码判定
+
+4、@Args、@Body、@Param、@Query都以
+Pipe的方式进行统一处理。
