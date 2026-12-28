@@ -217,7 +217,7 @@ describe('exception filter dispatch', () => {
     @Controller()
     class ControllerClass {
       @Get()
-      handle(_request: unknown, reply: { send: (body: unknown) => void }) {
+      handle(_args: unknown, _request: unknown, reply: { send: (body: unknown) => void }) {
         reply.send({ first: true });
         throw new Error('after send');
       }

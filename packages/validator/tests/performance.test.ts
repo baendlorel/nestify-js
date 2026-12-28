@@ -15,7 +15,7 @@
  *   repeatedly. Zod `safeParse` validates the input and allocates an output object.
  *   This mode therefore favors us on allocation, but it is the closest match to
  *   how `validate(instance)` is actually used.
- * - `plainToInstance` mode converts + validates a plain object (like a request body).
+ * - `compileValidator` mode converts + validates a plain object in place (like a request body).
  *   This is directly comparable with `schema.safeParse(plain)`.
  * - For failing inputs, both benchmarks read the final error message: ours catches
  *   `ValidationError` and reads `.message`; zod reads `result.error.message`
@@ -48,7 +48,7 @@ import {
   ValidateIf,
   ValidateNested,
   ValidationError,
-  plainToInstance,
+  compileValidator,
   validate,
 } from '../src/index.js';
 
@@ -56,7 +56,7 @@ import {
 // Scenario definition
 // ---------------------------------------------------------------------------
 
-type ScenarioMode = 'validate' | 'plainToInstance';
+type ScenarioMode = 'validate' | 'compileValidator';
 
 interface InputCase {
   label: string;
@@ -220,7 +220,7 @@ function buildScenarios(): Scenario[] {
     code!: string;
   }
 
-  // 13. @Transform + @Type conversion via plainToInstance.
+  // 13. @Transform + @Type conversion via compileValidator.
   class TransformDto {
     @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
     @IsString()
@@ -298,8 +298,8 @@ function buildScenarios(): Scenario[] {
       ],
     },
     {
-      name: 'typical-user (plainToInstance)',
-      mode: 'plainToInstance',
+      name: 'typical-user (compileValidator)',
+      mode: 'compileValidator',
       Dto: UserDto,
       schema: z.object({
         id: z.uuid(),
@@ -317,8 +317,8 @@ function buildScenarios(): Scenario[] {
       ],
     },
     {
-      name: 'nested + array (plainToInstance)',
-      mode: 'plainToInstance',
+      name: 'nested + array (compileValidator)',
+      mode: 'compileValidator',
       Dto: ProfileDto,
       schema: z.object({
         address: z.object({
@@ -480,8 +480,8 @@ function buildScenarios(): Scenario[] {
       ],
     },
     {
-      name: 'transform + type (plainToInstance)',
-      mode: 'plainToInstance',
+      name: 'transform + type (compileValidator)',
+      mode: 'compileValidator',
       Dto: TransformDto,
       schema: z.object({
         name: z.string().trim().min(2).max(50),
@@ -505,13 +505,18 @@ interface Outcome {
   message?: string;
 }
 
+function cloneInput(input: unknown): unknown {
+  return typeof input === 'object' && input !== null ? structuredClone(input) : input;
+}
+
 function runOurs(scenario: Scenario, input: unknown): Outcome {
   try {
     if (scenario.mode === 'validate') {
       const instance = Object.assign(new scenario.Dto(), input as object);
       validate(instance);
     } else {
-      plainToInstance(scenario.Dto, input);
+      // Convert/validate a fresh copy so the benchmark does not repeatedly mutate the same fixture.
+      compileValidator(scenario.Dto)(cloneInput(input));
     }
     return { ok: true };
   } catch (error) {
@@ -605,7 +610,7 @@ function benchOurs(scenario: Scenario, input: unknown): BenchStats {
       if (scenario.mode === 'validate') {
         validate(target!);
       } else {
-        plainToInstance(scenario.Dto, input);
+        compileValidator(scenario.Dto)(cloneInput(input));
       }
       return 1;
     } catch (error) {

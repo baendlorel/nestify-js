@@ -117,7 +117,7 @@ describe('@Args / @Body / @Params / @Query metadata', () => {
     }).toThrow(/reserved keys/);
   });
 
-  it('rejects a DTO class without validator decorators', () => {
+  it('accepts a DTO class without validator decorators (validation is delegated to the compiler)', () => {
     class Dto {
       name!: string;
     }
@@ -127,6 +127,6 @@ describe('@Args / @Body / @Params / @Query metadata', () => {
         handler() {}
       }
       return Ctrl;
-    }).toThrow(/'Dto' for 'body' has no validator decorators/);
+    }).not.toThrow();
   });
 });

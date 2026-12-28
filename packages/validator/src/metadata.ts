@@ -1,52 +1,20 @@
 import { _isNil, _metaGet, _metaGetByClass, _metaSet, sym, type Constructor } from '@nestify-js/shared';
 
-export type TransformationType = 'plainToClass' | 'classToPlain';
-
 export interface TransformFnParams {
-  /**
-   * The value being transformed.
-   */
+  /** The value being transformed. */
   value: any;
-  /**
-   * The property key currently processed.
-   */
+  /** The property key currently processed. */
   key: PropertyKey;
-  /**
-   * The source object (plain object for `plainToClass`, class instance for `classToPlain`).
-   */
+  /** The source plain object. */
   obj: any;
-  /**
-   * Direction of the transformation.
-   */
-  type: TransformationType;
-  /**
-   * The options passed to `plainToInstance` / `instanceToPlain`.
-   */
-  options: Record<string, unknown>;
 }
 
 export type TransformFn = (params: TransformFnParams) => unknown;
 
-export interface TransformOptions {
-  /**
-   * Only run the transform when converting a class instance to a plain object.
-   */
-  toPlainOnly?: boolean;
-  /**
-   * Only run the transform when converting a plain object to a class instance.
-   */
-  toClassOnly?: boolean;
-  /**
-   * Groups (matched against the `groups` option passed to the transformer).
-   */
-  groups?: string[];
-}
-
 export interface ExposeOptions {
   /**
-   * External property name used when converting from/to plain objects.
-   * - When converting plain -> class, values stored under this name are assigned to the property.
-   * - When converting class -> plain, the property is emitted under this name.
+   * External property name used on the incoming plain object.
+   * - The value stored under this name is read and moved to the decorated property.
    */
   name?: string | ((obj: any) => string);
 }
@@ -95,10 +63,7 @@ export interface FieldMeta {
   type?: () => unknown;
   typeEach?: boolean;
   transform?: TransformFn;
-  transformOptions?: TransformOptions;
-  expose?: boolean;
   exposeName?: string | ((obj: any) => string);
-  exclude?: boolean;
 }
 
 const fieldMetasCache = new WeakMap<Constructor, Record<PropertyKey, FieldMeta>>();

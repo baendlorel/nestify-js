@@ -85,7 +85,7 @@ export function Validate(fn: (value: unknown) => any, options?: ValidationOption
  * Skip all other validation decorators on this field when the value is `null` or `undefined`.
  * Works regardless of decorator order.
  *
- * When a `defaultValue` function is provided and the value is nil during `plainToInstance`,
+ * When a `defaultValue` function is provided and the value is nil during `compileValidator`,
  * the function is called with the raw plain object and its return value is assigned before validation.
  */
 export function IsOptional(defaultValue?: (raw: any) => unknown) {

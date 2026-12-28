@@ -2,6 +2,7 @@ import type { NestifyInstance } from '@core/types/instance.js';
 import { NestifyOptions } from '@core/types/injection.js';
 
 import { BuiltinMiddlewares } from '@core/setup.js';
+import { defaultValidationCompiler } from '@core/validation/compiler.js';
 
 import { clearExpectCache, expectModule } from './expect-module.js';
 import { registerModule } from './module.js';
@@ -17,6 +18,7 @@ function normalize(opts: Partial<NestifyOptions>): NestifyOptions {
   expectModule(normalized.rootModule);
   normalized.allowCrossModuleCircularReference ??= false;
   normalized.onlyInternalServerError ??= false;
+  normalized.nestifyValidationCompiler ??= defaultValidationCompiler;
 
   // defaults to empty arrays
   normalized.registerGlobalMiddlewares ??= [];

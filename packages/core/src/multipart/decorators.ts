@@ -8,7 +8,7 @@ import { PipeFile } from './pipes/file.pipe.js';
 
 /**
  * Decorator to handle single file upload
- * Transforms the handler to receive the uploaded file as first argument
+ * Stores the uploaded file at `args.file` for the handler
  *
  * @param fieldName - The name of the form field (optional)
  * @param options - File upload configuration options
@@ -18,14 +18,14 @@ import { PipeFile } from './pipes/file.pipe.js';
  * ```typescript
  * '@'Post('/upload')
  * '@'File()
- * async uploadFile(file: MultipartFile) {
+ * async uploadFile({ file }: { file: MultipartFile }) {
  *   const buffer = await file.toBuffer();
  *   return { filename: file.filename, size: buffer.length };
  * }
  *
  * '@'Post('/avatar')
  * '@'File('avatar', { limits: { fileSize: 5 * 1024 * 1024 } })
- * async uploadAvatar(file: MultipartFile) {
+ * async uploadAvatar({ file }: { file: MultipartFile }) {
  *   // Handle avatar upload with 5MB limit
  * }
  * ```
@@ -61,7 +61,7 @@ export function File(fieldNameOrOptions?: string | FileUploadOptions, options?: 
   };
 } /**
  * Decorator to handle multiple file uploads
- * Transforms the handler to receive an array of uploaded files as first argument
+ * Stores the uploaded files at `args.files` for the handler
  *
  * @param fieldName - The name of the form field (optional)
  * @param options - File upload configuration options
@@ -70,13 +70,13 @@ export function File(fieldNameOrOptions?: string | FileUploadOptions, options?: 
  * ```ts
  * '@'Post('/upload-multiple')
  * '@'Files()
- * async uploadFiles(files: MultipartFile[]) {
+ * async uploadFiles({ files }: { files: MultipartFile[] }) {
  *   return files.map(f => ({ filename: f.filename, mimetype: f.mimetype }));
  * }
  *
  * '@'Post('/gallery')
  * '@'Files('images', { limits: { files: 10, fileSize: 10 * 1024 * 1024 } })
- * async uploadGallery(files: MultipartFile[]) {
+ * async uploadGallery({ files }: { files: MultipartFile[] }) {
  *   // Handle up to 10 image uploads, each max 10MB
  * }
  * ```

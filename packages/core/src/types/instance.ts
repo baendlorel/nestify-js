@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Collection } from '@core/register/collection.js';
 import type { Injector } from '@core/register/lazy-injector.js';
+import type { NestifyValidationCompiler } from './validation.js';
 
 export interface NestifyInstance extends FastifyInstance {
   /**
@@ -19,6 +20,13 @@ export interface NestifyInstance extends FastifyInstance {
    * @internal
    */
   onlyInternalServerError: boolean;
+
+  /**
+   * Compiler used to convert + validate argument values from DTO classes.
+   * - Defaults to `defaultValidationCompiler` (supports `@nestify-js/validator`)
+   * - Set per instance so multiple apps never share a compiler
+   */
+  nestifyValidationCompiler: NestifyValidationCompiler;
 
   /**
    * Start all registered cron jobs

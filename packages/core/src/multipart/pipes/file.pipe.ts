@@ -16,7 +16,7 @@ import { UploadedFile } from '../uploaded-file.js';
  * Note: Requires @fastify/multipart to be installed and registered with Fastify
  */
 class PipeFile implements NestifyPipeLike {
-  async transform(context: ExecutionContext, input?: any[]): Promise<any[]> {
+  async transform(context: ExecutionContext, input: any = {}): Promise<any> {
     const request = context.switchToHttp().getRequest();
     const sourceClass = context.getClass();
     const handler = context.getHandler();
@@ -25,13 +25,13 @@ class PipeFile implements NestifyPipeLike {
     const fileMeta = metaGet<Record<string, FileUploadMeta>>(sourceClass, [sym.file]);
 
     if (!fileMeta) {
-      return input || [];
+      return input;
     }
 
     const uploadMeta = fileMeta[handlerName];
 
     if (!uploadMeta) {
-      return input || [];
+      return input;
     }
     const { fieldName, multiple, limits } = uploadMeta;
     // FIXED 即使插件全局关闭了超限异常，文件管道也不能把截断的内容当作成功上传。
@@ -62,7 +62,7 @@ class PipeFile implements NestifyPipeLike {
           }
         }
 
-        return [files];
+        return { ...input, files };
       } else {
         const file = await request.file(partOptions);
 
@@ -77,7 +77,7 @@ class PipeFile implements NestifyPipeLike {
         const uploadedFile = new UploadedFile(file);
         // FIXED 单文件也先检查大小；即使处理方法不读取文件，也必须拒绝超限上传。
         await uploadedFile.toBuffer();
-        return [uploadedFile];
+        return { ...input, file: uploadedFile };
       }
     } catch (e) {
       const code = e instanceof Error && 'code' in e ? String((e as { code: unknown }).code) : '';

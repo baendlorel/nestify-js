@@ -28,7 +28,7 @@ export class UploadController {
   @Post('single')
   @File()
   // todo 文件上传是否要带着表单一起？
-  async uploadSingle(file: MultipartFile) {
+  async uploadSingle({ file }: { file: MultipartFile }) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
@@ -53,7 +53,7 @@ export class UploadController {
 
   @Post('multiple')
   @Files()
-  async uploadMultiple(files: MultipartFile[]) {
+  async uploadMultiple({ files }: { files: MultipartFile[] }) {
     if (!files || !Array.isArray(files) || files.length === 0) {
       throw new BadRequestException('No files uploaded');
     }

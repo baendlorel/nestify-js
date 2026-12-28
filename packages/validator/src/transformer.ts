@@ -1,16 +1,13 @@
-import { _isArray, _isNil, _isRecord, _set } from '@nestify-js/shared';
+import { _hasOwn, _isArray, _isNil, _isRecord } from '@nestify-js/shared';
+import type { Constructor } from '@nestify-js/shared';
 import {
   fieldMeta,
-  fieldMetas,
   type ExposeOptions,
-  type FieldMeta,
-  type TransformationType,
   type TransformFn,
-  type TransformOptions,
 } from './metadata.js';
-import { validate } from './validate.js';
+import { getPlan, validateWithPlan, type CompiledField } from './validate.js';
 
-export type { ExposeOptions, TransformFn, TransformFnParams, TransformOptions } from './metadata.js';
+export type { ExposeOptions, TransformFn, TransformFnParams } from './metadata.js';
 
 export interface TypeOptions {
   /**
@@ -19,39 +16,19 @@ export interface TypeOptions {
   each?: boolean;
 }
 
-export interface PlainToInstanceOptions {
-  /**
-   * Active transform groups. `@Transform(..., { groups })` only runs when groups intersect.
-   */
-  groups?: string[];
-  /**
-   * Drop properties that have no metadata instead of copying them to the instance.
-   */
-  excludeExtraneousValues?: boolean;
-}
+/** Converts and validates a plain object (or array) in place, returning the same reference. */
+export type Validator = (value: unknown) => unknown;
 
-export interface InstanceToPlainOptions {
-  /**
-   * Active transform groups.
-   */
-  groups?: string[];
-}
-
-/**
- * Convert a decorated field value while building a class instance (plain -> class).
- */
-export function Transform(fn: TransformFn, options?: TransformOptions) {
+/** Convert a field value while processing a plain object (plain -> validated plain). */
+export function Transform(fn: TransformFn) {
   if (typeof fn !== 'function') {
     throw new Error('Transform decorator requires a function');
   }
-  if (options?.toClassOnly && options.toPlainOnly) {
-    throw new Error('Transform decorator options cannot set both toClassOnly and toPlainOnly');
-  }
-  return fieldMeta({ transform: fn, transformOptions: options });
+  return fieldMeta({ transform: fn });
 }
 
 /**
- * Specify the class (or built-in type) nested plain values should be converted to.
+ * Specify the class (or built-in type) nested values should be converted to.
  * @example
  * ```typescript
  * class UserDto {
@@ -69,23 +46,16 @@ export function Type(type: () => unknown, options?: TypeOptions) {
 }
 
 /**
- * Expose a property with an external name during plain <-> class conversion.
+ * Read the value from an external property name on the incoming plain object.
  */
 export function Expose(options?: ExposeOptions) {
-  return fieldMeta({ expose: true, exposeName: options?.name });
+  return fieldMeta({ exposeName: options?.name });
 }
 
-/**
- * Exclude a property when converting a class instance to a plain object.
- */
-export function Exclude() {
-  return fieldMeta({ exclude: true });
-}
-
-function exposedKey(meta: FieldMeta | undefined, key: PropertyKey, obj: object): PropertyKey {
-  const name = meta?.exposeName;
+function sourceKeyOf(field: CompiledField, obj: unknown): PropertyKey {
+  const name = field.exposeName;
   if (typeof name !== 'function') {
-    return name ?? key;
+    return name ?? field.key;
   }
   const result = name(obj);
   if (typeof result !== 'string') {
@@ -94,19 +64,9 @@ function exposedKey(meta: FieldMeta | undefined, key: PropertyKey, obj: object):
   return result;
 }
 
-/** The field's transform, if it applies to this direction and the active groups. */
-function activeTransform(
-  meta: FieldMeta | undefined,
-  type: TransformationType,
-  { groups: active = [] }: { groups?: string[] },
-): TransformFn | undefined {
-  const { toClassOnly, toPlainOnly, groups } = meta?.transformOptions ?? {};
-  const wrongDirection = type === 'plainToClass' ? toPlainOnly : toClassOnly;
-  const wrongGroup = groups?.length && !groups.some((group) => active.includes(group));
-  return wrongDirection || wrongGroup ? undefined : meta?.transform;
-}
+const validatorCache = new WeakMap<Constructor, Validator>();
 
-function convert(type: unknown, value: unknown, options: PlainToInstanceOptions): unknown {
+function convert(type: unknown, value: unknown): unknown {
   if (_isNil(value)) {
     return value;
   }
@@ -117,153 +77,85 @@ function convert(type: unknown, value: unknown, options: PlainToInstanceOptions)
     return typeof value === 'string' || typeof value === 'number' ? new Date(value) : value;
   }
   if (typeof type === 'function' && !(value instanceof type)) {
-    return toClassSingle(type as new (...args: any[]) => unknown, value, options);
+    return compileValidator(type as Constructor)(value);
   }
   return value;
 }
 
-function convertTyped(meta: FieldMeta, value: unknown, options: PlainToInstanceOptions): unknown {
-  const type = meta.type!();
-  if (!meta.typeEach) {
-    return convert(type, value, options);
+function convertTyped(field: CompiledField, value: unknown): unknown {
+  const type = field.type!();
+  if (!field.typeEach) {
+    return convert(type, value);
   }
-  return _isArray(value) ? value.map((item) => convert(type, item, options)) : value;
-}
-
-function toClassSingle<T>(cls: new (...args: any[]) => T, plain: unknown, options: PlainToInstanceOptions): T {
-  if (!_isRecord(plain)) {
-    return plain as T;
-  }
-
-  const metas = fieldMetas(cls);
-  const consumed = new Set<PropertyKey>();
-  const instance = new cls() as object;
-
-  for (const key of Reflect.ownKeys(metas)) {
-    const meta = metas[key];
-    const sourceKey = exposedKey(meta, key, plain);
-    if (!Object.hasOwn(plain, sourceKey)) {
-      continue;
-    }
-    consumed.add(sourceKey);
-
-    const value = meta.type ? convertTyped(meta, plain[sourceKey], options) : plain[sourceKey];
-    const transform = activeTransform(meta, 'plainToClass', options);
-    // Unlike assignment, `_set` does not throw on read-only properties.
-    _set(
-      instance,
-      key,
-      transform
-        ? transform({ value, key, obj: plain, type: 'plainToClass', options: options as Record<string, unknown> })
-        : value,
-    );
-  }
-
-  if (!options.excludeExtraneousValues) {
-    for (const key of Reflect.ownKeys(plain)) {
-      // Assigning `__proto__` would replace the prototype and with it the validation rules.
-      if (!consumed.has(key) && !Object.hasOwn(metas, key) && key !== '__proto__') {
-        _set(instance, key, plain[key]);
-      }
-    }
-  }
-
-  // Apply dynamic defaults for optional fields whose value is still nil.
-  for (const key of Reflect.ownKeys(metas)) {
-    const meta = metas[key];
-    if (meta.optional && meta.defaultValue && _isNil((instance as Record<PropertyKey, unknown>)[key])) {
-      _set(instance, key, meta.defaultValue(plain));
-    }
-  }
-
-  validate(instance);
-  return instance as T;
-}
-
-/**
- * Convert a plain object (or array of plain objects) into instances of `cls`.
- *
- * The conversion order for each field is:
- * 1. read the plain property (optionally via `@Expose({ name })`)
- * 2. convert the nested type when `@Type` is present
- * 3. run `@Transform` (respecting groups / direction)
- * 4. assign the values to a new instance and `validate` it
- */
-export function plainToInstance<T>(
-  cls: new (...args: any[]) => T,
-  plain: unknown[],
-  options?: PlainToInstanceOptions,
-): T[];
-export function plainToInstance<T>(cls: new (...args: any[]) => T, plain: unknown, options?: PlainToInstanceOptions): T;
-export function plainToInstance<T>(
-  cls: new (...args: any[]) => T,
-  plain: unknown,
-  options: PlainToInstanceOptions = {},
-): T | T[] {
-  if (typeof cls !== 'function') {
-    throw new Error('plainToInstance requires a class');
-  }
-  if (_isArray(plain)) {
-    return plain.map((item) => toClassSingle(cls, item, options));
-  }
-  return toClassSingle(cls, plain, options);
-}
-
-/**
- * @param seen converted result of every visited object, so that repeated and circular
- *   references never fall back to the raw instance (which would leak excluded fields).
- */
-function toPlain(value: unknown, options: InstanceToPlainOptions, seen: Map<object, unknown>): unknown {
-  if (typeof value !== 'object' || value === null || value instanceof Date) {
+  if (!_isArray(value)) {
     return value;
   }
-  if (seen.has(value)) {
-    return seen.get(value);
+  for (let i = 0; i < value.length; i++) {
+    value[i] = convert(type, value[i]);
+  }
+  return value;
+}
+
+function convertSingle(plan: ReturnType<typeof getPlan>, plain: unknown): unknown {
+  if (!_isRecord(plain)) {
+    return plain;
   }
 
-  if (_isArray(value)) {
-    const items: unknown[] = [];
-    seen.set(value, items);
-    for (const item of value) {
-      items.push(toPlain(item, options, seen));
-    }
-    return items;
-  }
-
-  const result: Record<PropertyKey, unknown> = {};
-  seen.set(value, result);
-
-  const proto = Object.getPrototypeOf(value);
-  const isPlainObject = proto === Object.prototype || proto === null;
-  const metas = fieldMetas(proto?.constructor);
-
-  for (const key of Reflect.ownKeys(value)) {
-    // Symbol keys are only kept on plain objects.
-    if (!Object.prototype.propertyIsEnumerable.call(value, key) || (typeof key === 'symbol' && !isPlainObject)) {
-      continue;
-    }
-    const meta = metas[key];
-    if (meta?.exclude && !meta.expose) {
+  for (const field of plan.fields) {
+    const sourceKey = sourceKeyOf(field, plain);
+    if (!_hasOwn(plain, sourceKey)) {
       continue;
     }
 
-    let field = toPlain((value as Record<PropertyKey, unknown>)[key], options, seen);
-    const transform = activeTransform(meta, 'classToPlain', options);
-    if (transform) {
-      const params = { value: field, key, obj: value, options: options as Record<string, unknown> };
-      field = toPlain(transform({ ...params, type: 'classToPlain' }), options, seen);
+    let value = plain[sourceKey];
+    if (field.type) {
+      value = convertTyped(field, value);
     }
-    result[exposedKey(meta, key, value)] = field;
+    if (field.transform) {
+      value = field.transform({ value, key: field.key, obj: plain });
+    }
+
+    if (sourceKey !== field.key) {
+      delete plain[sourceKey];
+    }
+    plain[field.key] = value;
   }
-  return result;
+
+  for (const field of plan.fields) {
+    if (field.optional && field.defaultValue && _isNil(plain[field.key])) {
+      plain[field.key] = field.defaultValue(plain);
+    }
+  }
+
+  validateWithPlan(plan, plain);
+  return plain;
 }
 
 /**
- * Convert a class instance (or array of instances) into a plain object.
- * `@Transform` runs with `type: 'classToPlain'` and `@Exclude` fields are omitted.
+ * Compile a DTO class into a reusable validator.
+ * - The plan is built once per class and cached in a `WeakMap`
+ * - The returned function converts and validates a plain object (or array) **in place**,
+ *   without creating a DTO instance or copying undeclared fields
+ * - `@Type`, `@Transform`, `@Expose` and `@IsOptional(default)` are applied before validation
+ * @throws {ValidationError} on the first failing check
  */
-export function instanceToPlain<T>(instance: T[], options?: InstanceToPlainOptions): unknown[];
-export function instanceToPlain<T>(instance: T, options?: InstanceToPlainOptions): unknown;
-export function instanceToPlain<T>(instance: T, options: InstanceToPlainOptions = {}): unknown {
-  return toPlain(instance, options, new Map());
+export function compileValidator(cls: Constructor): Validator {
+  if (typeof cls !== 'function') {
+    throw new Error('compileValidator requires a class');
+  }
+  let validator = validatorCache.get(cls);
+  if (validator === undefined) {
+    const plan = getPlan(cls);
+    validator = (input: unknown) => {
+      if (_isArray(input)) {
+        for (let i = 0; i < input.length; i++) {
+          input[i] = convertSingle(plan, input[i]);
+        }
+        return input;
+      }
+      return convertSingle(plan, input);
+    };
+    validatorCache.set(cls, validator);
+  }
+  return validator;
 }

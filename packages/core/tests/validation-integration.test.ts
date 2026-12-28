@@ -26,7 +26,7 @@ import {
   type NestifyInstance,
   type PipeFullSchema,
 } from '@core/index.js';
-import { IsString, IsInt, Min, IsOptional, Type, ValidationError } from '@nestify-js/validator';
+import { IsString, IsInt, Min, IsOptional, Type } from '@nestify-js/validator';
 import { BadRequestException } from '@core/exceptions/index.js';
 
 function createApp() {
@@ -116,13 +116,13 @@ describe('@Args integration', () => {
     }
   });
 
-  it('@Body unwraps: handler receives value directly', async () => {
+  it('@Body unwraps: handler receives (value, request, reply)', async () => {
     @Controller()
     class Ctrl {
       @Post()
       @Body(NameDto)
-      handle(body: NameDto) {
-        return body;
+      handle(body: NameDto, req: any, reply: any) {
+        return { body, url: req.url, hasReply: !!reply };
       }
     }
     @Module({ controllers: [Ctrl] })
@@ -131,7 +131,7 @@ describe('@Args integration', () => {
     await apply(app, { rootModule: App });
     try {
       const res = await app.inject({ method: 'POST', url: '/', payload: { name: 'bob' } });
-      expect(res.json()).toEqual({ name: 'bob' });
+      expect(res.json()).toEqual({ body: { name: 'bob' }, url: '/', hasReply: true });
     } finally {
       await app.close();
     }
@@ -158,12 +158,12 @@ describe('@Args integration', () => {
     }
   });
 
-  it('no decorator: handler receives (request, reply)', async () => {
+  it('no decorator: handler receives (args, request, reply)', async () => {
     @Controller()
     class Ctrl {
       @Get()
-      handle(req: any, reply: any) {
-        return { hasReq: !!req, hasReply: !!reply };
+      handle(args: any, req: any, reply: any) {
+        return { args, hasReq: !!req, hasReply: !!reply };
       }
     }
     @Module({ controllers: [Ctrl] })
@@ -171,7 +171,7 @@ describe('@Args integration', () => {
     const app = createApp();
     await apply(app, { rootModule: App });
     try {
-      expect((await app.inject('/')).json()).toEqual({ hasReq: true, hasReply: true });
+      expect((await app.inject('/')).json()).toEqual({ args: {}, hasReq: true, hasReply: true });
     } finally {
       await app.close();
     }
@@ -275,32 +275,32 @@ describe('@Args integration', () => {
     }
   });
 
-  it('custom pipes still run alongside @Args (side effects)', async () => {
-    const pipeFn = vi.fn();
+  it('user pipes run after the args pipe and receive its args object', async () => {
+    const seen: any[] = [];
     @Pipe()
-    class SideEffect extends NestifyPipe {
-      transform(_ctx: ExecutionContext, input: any[], _schema?: PipeFullSchema) {
-        pipeFn();
-        return input;
+    class AfterArgs extends NestifyPipe {
+      transform(_ctx: ExecutionContext, input: any = {}, _schema?: PipeFullSchema) {
+        seen.push(input);
+        return { ...input, seen: true };
       }
     }
     @Controller()
-    @UsePipes(SideEffect)
+    @UsePipes(AfterArgs)
     class Ctrl {
       @Post()
       @Args({ body: true })
-      handle({ body }: any) {
-        return body;
+      handle(args: any) {
+        return args;
       }
     }
-    @Module({ controllers: [Ctrl], providers: [SideEffect] })
+    @Module({ controllers: [Ctrl], providers: [AfterArgs] })
     class App {}
     const app = createApp();
     await apply(app, { rootModule: App });
     try {
       const res = await app.inject({ method: 'POST', url: '/', payload: { x: 1 } });
-      expect(res.json()).toEqual({ x: 1 });
-      expect(pipeFn).toHaveBeenCalledOnce();
+      expect(res.json()).toEqual({ body: { x: 1 }, seen: true });
+      expect(seen).toEqual([{ body: { x: 1 } }]);
     } finally {
       await app.close();
     }
@@ -329,6 +329,76 @@ describe('@Args integration', () => {
       expect((await app.inject({ method: 'POST', url: '/', payload: { value: 'given' } })).json()).toEqual({
         value: 'given',
       });
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('nestifyValidationCompiler', () => {
+  it('can be configured per app instance without sharing compilers', async () => {
+    class Dto {
+      @IsString()
+      name!: string;
+    }
+    @Controller()
+    class Ctrl {
+      @Post()
+      @Body(Dto)
+      handle(body: any) {
+        return body;
+      }
+    }
+    @Module({ controllers: [Ctrl] })
+    class App {}
+
+    const compileA = vi.fn((cls: unknown) => (value: unknown) => ({ compiler: 'a', cls: (cls as any).name, value }));
+    const compileB = vi.fn((cls: unknown) => (value: unknown) => ({ compiler: 'b', cls: (cls as any).name, value }));
+
+    const appA = createApp();
+    await apply(appA, { rootModule: App, nestifyValidationCompiler: compileA });
+    const appB = createApp();
+    await apply(appB, { rootModule: App, nestifyValidationCompiler: compileB });
+    try {
+      const a = await appA.inject({ method: 'POST', url: '/', payload: { name: 'x' } });
+      const b = await appB.inject({ method: 'POST', url: '/', payload: { name: 'x' } });
+      expect(a.json()).toEqual({ compiler: 'a', cls: 'Dto', value: { name: 'x' } });
+      expect(b.json()).toEqual({ compiler: 'b', cls: 'Dto', value: { name: 'x' } });
+      expect(compileA).toHaveBeenCalledOnce();
+      expect(compileB).toHaveBeenCalledOnce();
+    } finally {
+      await appA.close();
+      await appB.close();
+    }
+  });
+
+  it('wraps compiler errors into BadRequestException', async () => {
+    class Dto {
+      @IsString()
+      name!: string;
+    }
+    @Controller()
+    class Ctrl {
+      @Post()
+      @Body(Dto)
+      handle(body: any) {
+        return body;
+      }
+    }
+    @Module({ controllers: [Ctrl] })
+    class App {}
+
+    const app = createApp();
+    await apply(app, {
+      rootModule: App,
+      nestifyValidationCompiler: () => () => {
+        throw new Error('not valid');
+      },
+    });
+    try {
+      const res = await app.inject({ method: 'POST', url: '/', payload: { name: 'x' } });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toContain('body: not valid');
     } finally {
       await app.close();
     }

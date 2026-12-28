@@ -272,7 +272,7 @@ export function metaGetUsePipes(app: NestifyInstance, cls: Constructor): PipeGet
  */
 export function metaGetFirstMethodPipe(cls: Constructor, field: SSKey): PipeOptions | undefined {
   const methodPipes = _metaGetByClass<PipeOptions[]>(cls, [sym.pipe.handler, field]);
-  // FIXED 合并同级 pipe 后，取第一个带 schema 的 pipe（内置 @Body/@Params/@Query 才会带），避免路由 schema 丢失。
+  // FIXED 合并同级 pipe 后，取第一个带 schema 的 pipe，避免路由 schema 丢失。
   return methodPipes?.find((pipe) => pipe.schema !== undefined) ?? methodPipes?.[0];
 }
 // #endregion

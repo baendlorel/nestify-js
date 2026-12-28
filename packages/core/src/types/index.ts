@@ -3,6 +3,7 @@ import type { SSKey } from '@nestify-js/shared';
 import { sym } from '@nestify-js/shared';
 
 export * from './injection.js';
+export type { NestifyValidationCompiler } from './validation.js';
 
 export interface RouteBasic {
   field: SSKey;

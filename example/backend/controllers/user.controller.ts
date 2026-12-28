@@ -22,7 +22,7 @@ export class UserController {
   private userService!: UserService;
 
   @Get()
-  findAll(req: FastifyRequest) {
+  findAll(_args: unknown, req: FastifyRequest) {
     const role = (req.query as any)?.role;
     const users = this.userService.findAll();
     if (role) {
@@ -32,7 +32,7 @@ export class UserController {
   }
 
   @Get(':id')
-  findOne(req: FastifyRequest) {
+  findOne(_args: unknown, req: FastifyRequest) {
     const id = parseInt((req.params as any).id, 10);
     if (isNaN(id)) {
       throw new BadRequestException('Invalid user ID');
@@ -75,7 +75,7 @@ export class UserController {
   @Delete(':id')
   @UseGuards(RolesGuard)
   @Roles(['admin'])
-  delete(req: FastifyRequest) {
+  delete(_args: unknown, req: FastifyRequest) {
     const id = parseInt((req.params as any).id, 10);
     if (isNaN(id)) {
       throw new BadRequestException('Invalid user ID');

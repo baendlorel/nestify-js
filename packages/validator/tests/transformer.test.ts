@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Exclude,
   Expose,
   IsArray,
   IsBooleanString,
+  IsDate,
   IsEmail,
   IsInt,
   IsOptional,
@@ -17,8 +17,7 @@ import {
   ValidateIf,
   ValidateNested,
   ValidationError,
-  instanceToPlain,
-  plainToInstance,
+  compileValidator,
 } from '../src/index.js';
 
 class AddressDto {
@@ -67,7 +66,6 @@ class UserDto {
   @Type(() => Date)
   createdAt!: Date;
 
-  @Exclude()
   @IsOptional()
   internalNote?: string;
 }
@@ -93,109 +91,81 @@ function expectValidationError(fn: () => unknown): ValidationError {
   throw new Error('Expected validation to fail');
 }
 
-describe('plainToInstance / instanceToPlain', () => {
-  it('converts plain objects, runs @Type / @Transform, and validates with decorators', () => {
-    const user = plainToInstance(UserDto, validUser());
+describe('compileValidator', () => {
+  it('converts and validates a plain object in place without creating a DTO instance', () => {
+    const input = validUser();
+    const user = compileValidator(UserDto)(input) as Record<string, unknown>;
 
-    expect(user).toBeInstanceOf(UserDto);
+    expect(user).toBe(input);
     expect(user.name).toBe('alice');
     expect(user.age).toBe(20);
     expect(user.createdAt).toBeInstanceOf(Date);
-    expect(user.address).toBeInstanceOf(AddressDto);
-    expect(user.address.city).toBe('Chengdu');
-    expect(user.tags?.[0]).toBeInstanceOf(TagDto);
-    expect(user.tags?.map((tag) => tag.name)).toEqual(['dev', 'ts']);
+    expect((user.address as Record<string, unknown>).city).toBe('Chengdu');
+    expect((user.address as Record<string, unknown>).street).toBe('Main St');
+    expect((user.tags as Array<Record<string, unknown>>).map((tag) => tag.name)).toEqual(['dev', 'ts']);
     expect(user.internalNote).toBe('secret');
+    expect('created_at' in user).toBe(false);
+  });
+
+  it('keeps extraneous fields untouched', () => {
+    class AddressOnly {
+      @IsString()
+      city!: string;
+    }
+    const input = { city: 'Chengdu', extra: 1 };
+    const result = compileValidator(AddressOnly)(input) as Record<string, unknown>;
+    expect(result).toBe(input);
+    expect(result.extra).toBe(1);
   });
 
   it('throws ValidationError on invalid fields', () => {
-    const error = expectValidationError(() => plainToInstance(UserDto, { ...validUser(), email: 'not-an-email' }));
+    const validate = compileValidator(UserDto);
+
+    const error = expectValidationError(() => validate({ ...validUser(), email: 'not-an-email' }));
     expect(error.field).toBe('email');
     expect(error.message).toBe('email must be an email');
 
-    const ageError = expectValidationError(() => plainToInstance(UserDto, { ...validUser(), age: 17 }));
+    const ageError = expectValidationError(() => validate({ ...validUser(), age: 17 }));
     expect(ageError.field).toBe('age');
 
-    const nameError = expectValidationError(() => plainToInstance(UserDto, { ...validUser(), name: ' a ' }));
+    const nameError = expectValidationError(() => validate({ ...validUser(), name: ' a ' }));
     expect(nameError.field).toBe('name');
   });
 
-  it('validates nested DTOs and arrays of DTOs', () => {
-    const addressError = expectValidationError(() =>
-      plainToInstance(UserDto, { ...validUser(), address: { city: 123 } }),
-    );
+  it('validates nested objects and arrays of objects', () => {
+    const validate = compileValidator(UserDto);
+
+    const addressError = expectValidationError(() => validate({ ...validUser(), address: { city: 123 } }));
     expect(addressError.field).toBe('city');
 
-    const tagError = expectValidationError(() =>
-      plainToInstance(UserDto, { ...validUser(), tags: [{ name: '' }] }),
-    );
+    const tagError = expectValidationError(() => validate({ ...validUser(), tags: [{ name: '' }] }));
     expect(tagError.field).toBe('name');
   });
 
   it('supports array input', () => {
-    const list = plainToInstance(AddressDto, [{ city: 'A' }, { city: 'B', street: 'S' }]);
-    expect(list).toHaveLength(2);
-    expect(list.every((item) => item instanceof AddressDto)).toBe(true);
-  });
-
-  it('keeps extraneous fields by default and drops them when requested', () => {
-    const instance = plainToInstance(AddressDto, { city: 'Chengdu', extra: 1 });
-    expect((instance as unknown as Record<string, unknown>).extra).toBe(1);
-  });
-
-  it('converts instances back to plain objects and respects @Expose / @Exclude', () => {
-    const user = plainToInstance(UserDto, validUser());
-    const plain = instanceToPlain(user) as Record<string, unknown>;
-
-    expect(plain).toMatchObject({
-      id: '550e8400-e29b-41d4-a716-446655440000',
-      email: 'test@example.com',
-      age: 20,
-      name: 'alice',
-      address: { city: 'Chengdu', street: 'Main St' },
-      tags: [{ name: 'dev' }, { name: 'ts' }],
-    });
-    expect(plain.created_at).toBeInstanceOf(Date);
-    expect(plain.createdAt).toBeUndefined();
-    expect(plain.internalNote).toBeUndefined();
-  });
-
-  it('supports @Transform direction and groups', () => {
-    class Sample {
-      @Transform(({ value }) => `${value}!`, { groups: ['admin'] })
+    class CityDto {
       @IsString()
-      name!: string;
-
-      @Transform(({ value }) => `${value}?`, { toPlainOnly: true })
-      @IsString()
-      title!: string;
+      city!: string;
     }
-
-    const plain = plainToInstance(Sample, { name: 'a', title: 't' });
-    expect(plain.name).toBe('a');
-    expect(plain.title).toBe('t');
-
-    const grouped = plainToInstance(Sample, { name: 'a', title: 't' }, { groups: ['admin'] });
-    expect(grouped.name).toBe('a!');
-
-    const back = instanceToPlain(grouped) as Record<string, unknown>;
-    expect(back.title).toBe('t?');
+    const validate = compileValidator(CityDto);
+    const list = [{ city: 'A' }, { city: 'B', street: 'S' }];
+    const result = validate(list) as typeof list;
+    expect(result).toBe(list);
+    expect(result).toEqual([{ city: 'A' }, { city: 'B', street: 'S' }]);
   });
 
-  it('supports @Expose with a function name and excludeExtraneousValues', () => {
+  it('supports @Expose with a fixed or function name', () => {
     class Sample {
       @Expose({ name: () => 'full_name' })
       @IsString()
       name!: string;
     }
-
-    const instance = plainToInstance(Sample, { full_name: 'alice', extra: 1 }, { excludeExtraneousValues: true });
-    expect(instance.name).toBe('alice');
-    expect((instance as unknown as Record<string, unknown>).extra).toBeUndefined();
-
-    const back = instanceToPlain(instance) as Record<string, unknown>;
-    expect(back.full_name).toBe('alice');
-    expect(back.name).toBeUndefined();
+    const validate = compileValidator(Sample);
+    const input = { full_name: 'alice', extra: 1 };
+    const result = validate(input) as Record<string, unknown>;
+    expect(result.name).toBe('alice');
+    expect(result.extra).toBe(1);
+    expect('full_name' in result).toBe(false);
   });
 
   it('supports @ValidateIf and @IsBooleanString', () => {
@@ -211,23 +181,20 @@ describe('plainToInstance / instanceToPlain', () => {
       @IsBooleanString()
       enabled!: string;
     }
+    const validate = compileValidator(Conditional);
 
-    expect(() => plainToInstance(Conditional, { kind: 'a', enabled: 'true' })).not.toThrow();
-    expect(expectValidationError(() => plainToInstance(Conditional, { kind: 'a', enabled: 'yes' })).field).toBe(
-      'enabled',
-    );
-    expect(
-      expectValidationError(() => plainToInstance(Conditional, { kind: 'a', count: 0, enabled: 'false' })).field,
-    ).toBe('count');
+    expect(() => validate({ kind: 'a', enabled: 'true' })).not.toThrow();
+    expect(expectValidationError(() => validate({ kind: 'a', enabled: 'yes' })).field).toBe('enabled');
+    expect(expectValidationError(() => validate({ kind: 'a', count: 0, enabled: 'false' })).field).toBe('count');
 
     class BooleanValue {
       @IsBooleanString()
       flag!: string;
     }
-    expect(() => plainToInstance(BooleanValue, { flag: false })).toThrow(ValidationError);
+    expect(() => compileValidator(BooleanValue)({ flag: false })).toThrow(ValidationError);
   });
 
-  it('supports the 4th parameter of @Type as an options object and string conversions', () => {
+  it('supports @Type conversions and string conversions', () => {
     class Converted {
       @Type(() => Number)
       @IsInt()
@@ -236,31 +203,22 @@ describe('plainToInstance / instanceToPlain', () => {
       @Type(() => Boolean)
       enabled!: boolean;
     }
-
-    const instance = plainToInstance(Converted, { count: '3', enabled: 'yes' });
-    expect(instance.count).toBe(3);
-    expect(instance.enabled).toBe(true);
-    expect(expectValidationError(() => plainToInstance(Converted, { count: '3.5', enabled: 'yes' })).field).toBe(
-      'count',
-    );
+    const validate = compileValidator(Converted);
+    const result = validate({ count: '3', enabled: 'yes' }) as Record<string, unknown>;
+    expect(result.count).toBe(3);
+    expect(result.enabled).toBe(true);
+    expect(expectValidationError(() => validate({ count: '3.5', enabled: 'yes' })).field).toBe('count');
   });
 
-  it('never leaks @Exclude fields through repeated or circular references', () => {
-    class Account {
-      @Exclude()
-      password = 'secret';
-
-      self?: Account;
+  it('applies @IsOptional default values', () => {
+    class Defaults {
+      @IsOptional(() => 'fallback')
+      @IsString()
+      value!: string;
     }
-
-    const account = new Account();
-    expect(instanceToPlain([account, account])).toEqual([{}, {}]);
-    expect(instanceToPlain(Object.assign(Object.create(null), { a: 1 }))).toEqual({ a: 1 });
-
-    account.self = account;
-    const plain = instanceToPlain(account) as Record<string, unknown>;
-    expect(plain.self).toBe(plain);
-    expect(plain.password).toBeUndefined();
+    const validate = compileValidator(Defaults);
+    expect(validate({})).toEqual({ value: 'fallback' });
+    expect(validate({ value: 'given' })).toEqual({ value: 'given' });
   });
 
   it('validates nested instances without converting them again', () => {
@@ -276,7 +234,10 @@ describe('plainToInstance / instanceToPlain', () => {
       item!: Item;
     }
 
-    expect(plainToInstance(Wrapper, { item: { item_name: 'a' } }).item.name).toBe('a!');
+    const result = compileValidator(Wrapper)({ item: { item_name: 'a' } }) as {
+      item: { name: string; item_name?: string };
+    };
+    expect(result.item.name).toBe('a!');
   });
 
   it('honors @ValidateIf and @ValidateNested with and without each', () => {
@@ -294,41 +255,46 @@ describe('plainToInstance / instanceToPlain', () => {
       items!: unknown;
     }
 
-    expect(plainToInstance(Skipped, { item: 1 }).item).toBe(1);
-    expect(expectValidationError(() => plainToInstance(Single, { item: [] })).message).toBe('item must be an object');
+    const validateSkipped = compileValidator(Skipped);
+    const validateSingle = compileValidator(Single);
+    const validateMany = compileValidator(Many);
+
+    const skippedInput = { item: 1 };
+    expect(validateSkipped(skippedInput)).toEqual({ item: 1 });
+    expect(expectValidationError(() => validateSingle({ item: [] })).message).toBe('item must be an object');
     for (const items of ['a', [null]]) {
-      expect(expectValidationError(() => plainToInstance(Many, { items })).message).toBe(
+      expect(expectValidationError(() => validateMany({ items })).message).toBe(
         'each value in items must be an object',
       );
     }
-    expect(() => plainToInstance(Many, { items: {} })).not.toThrow();
-    expect(() => plainToInstance(Many, {})).not.toThrow();
+    expect(() => validateMany({ items: {} })).not.toThrow();
+    expect(() => validateMany({})).not.toThrow();
   });
-
-
 
   it('cannot be tricked into skipping validation by special input keys', () => {
     class Sample {
       @IsInt()
       n!: number;
     }
+    const validate = compileValidator(Sample);
 
     for (const json of ['{"n":"x","constructor":1}', '{"n":"x","__proto__":{}}']) {
-      expect(expectValidationError(() => plainToInstance(Sample, JSON.parse(json))).field).toBe('n');
+      expect(expectValidationError(() => validate(JSON.parse(json))).field).toBe('n');
     }
-    expect(plainToInstance(Sample, JSON.parse('{"n":1,"__proto__":{}}'))).toBeInstanceOf(Sample);
+    expect((validate(JSON.parse('{"n":1,"__proto__":{}}')) as { n: number }).n).toBe(1);
   });
 
-  it('validates a class instance copy and rejects non-object nested values', () => {
+  it('validates nested plain objects via @Type and rejects non-object nested values', () => {
     class Wrapper {
+      @Type(() => AddressDto)
       @ValidateNested()
       item!: AddressDto;
     }
+    const validate = compileValidator(Wrapper);
 
-    expect(expectValidationError(() => plainToInstance(Wrapper, { item: 123 })).field).toBe('item');
-
-    const dto = plainToInstance(AddressDto, { city: 'Chengdu' });
-    (dto as unknown as Record<string, unknown>).city = 1;
-    expect(expectValidationError(() => plainToInstance(Wrapper, { item: dto })).field).toBe('city');
+    expect(expectValidationError(() => validate({ item: 123 })).field).toBe('item');
+    expect(expectValidationError(() => validate({ item: { city: 1 } })).field).toBe('city');
+    const nested = validate({ item: { city: 'Chengdu' } }) as { item: Record<string, unknown> };
+    expect(nested.item.city).toBe('Chengdu');
   });
 });

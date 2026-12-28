@@ -6,6 +6,7 @@ export const _entries = Object.entries;
 export const _values = Object.values;
 export const _define = Object.defineProperty;
 export const _assign = Object.assign;
+export const _hasOwn = Object.hasOwn;
 
 // reflects
 export const _get = Reflect.get;

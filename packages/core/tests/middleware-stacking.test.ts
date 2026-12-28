@@ -36,7 +36,7 @@ const calls: string[] = [];
 
 @Pipe()
 class PipeCloser extends NestifyPipe {
-  transform(_context: ExecutionContext, input: any[] = []): any[] {
+  transform(_context: ExecutionContext, input: any = {}): any {
     calls.push('pipeCloser');
     return input;
   }
@@ -44,7 +44,7 @@ class PipeCloser extends NestifyPipe {
 
 @Pipe()
 class PipeUpper extends NestifyPipe {
-  transform(_context: ExecutionContext, input: any[] = []): any[] {
+  transform(_context: ExecutionContext, input: any = {}): any {
     calls.push('pipeUpper');
     return input;
   }

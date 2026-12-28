@@ -5,21 +5,21 @@ import { BadRequestException } from '../../../packages/core/src/exceptions/index
 
 @Pipe()
 export class ValidationPipe implements NestifyPipe {
-  async transform(context: ExecutionContext, input?: any[], schema?: PipeFullSchema): Promise<any[]> {
+  async transform(_context: ExecutionContext, input: any = {}, schema?: PipeFullSchema): Promise<any> {
     // Simple validation: check if object has required fields
-    if (schema && input && input.length > 0) {
-      const value = input[0];
+    if (schema?.body && input) {
+      const value = typeof input === 'object' && 'body' in input ? input.body : input;
       const bodySchema = schema.body as { required?: string[] };
 
       if (bodySchema?.required && Array.isArray(bodySchema.required)) {
         for (const field of bodySchema.required) {
-          if (value[field] === undefined || value[field] === null || value[field] === '') {
+          if (value?.[field] === undefined || value[field] === null || value[field] === '') {
             throw new BadRequestException(`Field '${field}' is required`);
           }
         }
       }
     }
 
-    return input || [];
+    return input;
   }
 }

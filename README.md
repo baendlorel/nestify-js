@@ -121,7 +121,7 @@ class UserController {
 
 ### Handler Arguments
 
-Without an argument decorator (or a pipe) a handler receives `(request, reply)`. `@Args` puts the values you ask for in front of them: `(args, request, reply)`.
+Handlers always receive `(args, request, reply)`: the first argument is the route's args object (produced by the pipe chain), followed by the Fastify request and reply. With `@Args`, `args` contains one key per entry in the spec:
 
 ```typescript
 const createArgs = {
@@ -147,9 +147,9 @@ class TeamController {
 | DTO class                   | converted and validated instance; a failure responds with 400 | `body`, `params`, `query` |
 | `(request, reply) => value` | whatever the function returns (may be async)                  | any                       |
 
-A DTO class needs at least one validator decorator. Invalid specs are rejected when the class is defined.
+DTO conversion is delegated to the instance's `nestifyValidationCompiler` (default uses `@nestify-js/validator`'s compiled validator: converts and validates the plain object in place without creating a DTO instance). Configure it globally via `nestify(AppModule, { nestifyValidationCompiler })` or set `app.nestifyValidationCompiler`; invalid specs are rejected when the class is defined.
 
-`@Body`, `@Params` and `@Query` are shortcuts for a single key that pass the value itself: `(value, request, reply)`. Their source defaults to `true`.
+`@Body`, `@Params` and `@Query` are shortcuts for a single key that pass the value itself: `(value, request, reply)`. Their source defaults to `true`. These three decorators are mutually exclusive; only one may be used per method (the topmost wins).
 
 ```typescript
 @Get('/')
@@ -308,13 +308,14 @@ class ApiController {
 
 ### Pipes
 
-Pipes validate and transform input data; each pipe's return value becomes the next pipe's `input`. They run after guards and entering interceptors, and their errors are passed to Nestify filters. Fastify's own route validation is disabled: a pipe given a `schema` is responsible for checking it. For request validation, DTOs with [argument decorators](#handler-arguments) are usually enough.
+Pipes validate and transform the route's args object. They run after guards and entering interceptors, and their errors are passed to Nestify filters. The initial input is a fresh `{}` object per request; each pipe's return value becomes the next pipe's `input`, and the last pipe's return value becomes the handler's first argument (`args`). Fastify's own route validation is disabled: a pipe given a `schema` is responsible for checking it.
 
 ```typescript
 @Pipe()
 class TrimPipe extends NestifyPipe {
-  async transform(context: ExecutionContext, input: any[], schema?: PipeFullSchema) {
-    return input.map((v) => (typeof v === 'string' ? v.trim() : v));
+  async transform(context: ExecutionContext, args: any = {}, schema?: PipeFullSchema) {
+    // each pipe receives and returns the args object
+    return { ...args, body: args.body };
   }
 }
 
@@ -323,19 +324,19 @@ class TrimPipe extends NestifyPipe {
 class UserController {
   @Post('/')
   @UsePipes(TrimPipe)
-  createUser() {
+  createUser(args: any) {
     // ...
   }
 }
 ```
 
-Without an argument decorator, the last pipe's array is spread into the handler arguments:
+`@Args` / `@Body` / `@Params` / `@Query` are implemented as a built-in pipe that runs first in the chain. User pipes then receive the extracted args object and may transform it further:
 
 ```typescript
 @Pipe()
 class ClientIpPipe extends NestifyPipe {
-  transform(context: ExecutionContext, input: any[]) {
-    return [...input, context.switchToHttp().getRequest().ip];
+  transform(context: ExecutionContext, args: any = {}) {
+    return { ...args, ip: context.switchToHttp().getRequest().ip };
   }
 }
 
@@ -343,13 +344,11 @@ class ClientIpPipe extends NestifyPipe {
 class UserController {
   @Get('/ip')
   @UsePipes(ClientIpPipe) // must be registered in a module's `providers`
-  getIp(ip: string) {
-    return { ip };
+  getIp(args: { ip: string }) {
+    return { ip: args.ip };
   }
 }
 ```
-
-With [`@Args` / `@Body` / `@Params` / `@Query`](#handler-arguments), pipes still run first but their return values are ignored, except on [upload routes](#file-uploads).
 
 ### Filters
 
@@ -406,13 +405,13 @@ class AppModule {}
 
 `@File` and `@Files` buffer uploaded files before invoking the handler to detect size-limit violations; an oversized file receives a 413 response. The exposed `file` stream reads from the buffered content, so account for the configured limits when sizing memory.
 
-On its own, the handler receives just the upload. Combined with an argument decorator, the upload comes second:
+`@File` puts the upload at `args.file` and `@Files` puts the list at `args.files`; combine them with `@Args` to extract request fields in the same args object:
 
 ```typescript
 @Post('/:id/avatar')
-@Params(IdDto)
+@Args({ params: IdDto })
 @File()
-uploadAvatar(params: IdDto, file: MultipartFile, request: FastifyRequest, reply: FastifyReply) {
+uploadAvatar({ params, file }: { params: IdDto; file: MultipartFile }, request: FastifyRequest, reply: FastifyReply) {
   return { id: params.id, filename: file.filename };
 }
 ```
@@ -545,6 +544,7 @@ const app = await nestify(AppModule, {
 | `useGlobalGuards`                   | `ProviderOptions[]`                        | Applied globally, in array order: global → controller → method                                                             |
 | `useGlobalInterceptors`             | `ProviderOptions[]`                        | Applied globally, in array order: global → controller → method → controller → global                                       |
 | `useGlobalPipes`                    | `ProviderOptions[]`                        | Applied globally, in array order: global → controller → method                                                             |
+| `nestifyValidationCompiler`         | `NestifyValidationCompiler`                | Converts and validates DTO argument sources; defaults to `defaultValidationCompiler` (`@nestify-js/validator`)             |
 | `useGlobalFilters`                  | `ProviderOptions[]`                        | Applied globally as the bottom filters                                                                                     |
 
 ### `apply(app, options)`

@@ -1,6 +1,13 @@
-import { _isArray, _isNil } from '@nestify-js/shared';
+import type { Constructor } from '@nestify-js/shared';
+import { _getPrototypeOf, _isArray, _isNil } from '@nestify-js/shared';
 import { ValidationError } from './errors.js';
-import { fieldMetas, type Check, type ValidationArguments, type ValidationOptions } from './metadata.js';
+import {
+  fieldMetas,
+  type Check,
+  type TransformFn,
+  type ValidationArguments,
+  type ValidationOptions,
+} from './metadata.js';
 
 /** A rule compiled from one decorator on a field. */
 interface CompiledRule {
@@ -13,26 +20,36 @@ interface CompiledRule {
 }
 
 /** A field compiled from its metadata. */
-interface CompiledField {
+export interface CompiledField {
   key: PropertyKey;
   /** `String(key)`, used as the field name in default and formatted messages. */
   property: string;
   /** `each value in ${property}`, used as the name for `each: true` checks. */
   eachProperty: string;
   optional: boolean;
+  defaultValue?: (raw: any) => unknown;
   when: Array<(value: unknown) => boolean>;
   rules: CompiledRule[];
+  type?: () => unknown;
+  typeEach: boolean;
+  transform?: TransformFn;
+  exposeName?: string | ((obj: any) => string);
 }
 
-/** Validation plan of one class, built once and reused for every instance. */
-interface CompiledPlan {
+/** Validation + conversion plan of one class, built once and reused for every input. */
+export interface CompiledPlan {
   targetName: string;
   fields: CompiledField[];
 }
 
-const planCache = new WeakMap<object, CompiledPlan>();
+const planCache = new WeakMap<Constructor, CompiledPlan>();
 
-function compile(cls: any): CompiledPlan {
+export function getPlan(cls: Constructor): CompiledPlan {
+  let plan = planCache.get(cls);
+  if (plan !== undefined) {
+    return plan;
+  }
+
   const metas = fieldMetas(cls);
   const fields: CompiledField[] = [];
 
@@ -41,10 +58,6 @@ function compile(cls: any): CompiledPlan {
     const optional = meta.optional === true;
     const when = meta.when ?? [];
     const checks = meta.checks ?? [];
-    // A field with neither checks nor conditions can never fail or have side effects.
-    if (checks.length === 0 && when.length === 0) {
-      continue;
-    }
 
     const property = String(key);
     const rules: CompiledRule[] = [];
@@ -66,24 +79,18 @@ function compile(cls: any): CompiledPlan {
       property,
       eachProperty: `each value in ${property}`,
       optional,
+      defaultValue: meta.defaultValue,
       when,
       rules,
+      type: meta.type,
+      typeEach: meta.typeEach === true,
+      transform: meta.transform,
+      exposeName: meta.exposeName,
     });
   }
 
-  return { targetName: cls?.name ?? '', fields };
-}
-
-function getPlan(instance: object): CompiledPlan | undefined {
-  const proto = Object.getPrototypeOf(instance);
-  if (_isNil(proto)) {
-    return undefined;
-  }
-  let plan = planCache.get(proto);
-  if (plan === undefined) {
-    plan = compile(proto.constructor);
-    planCache.set(proto, plan);
-  }
+  plan = { targetName: (cls as { name?: string })?.name ?? '', fields };
+  planCache.set(cls, plan);
   return plan;
 }
 
@@ -134,18 +141,10 @@ function fail(
 }
 
 /**
- * Run the registered checks of every field against the current values of `instance`.
- *
- * Metadata is compiled into a flat plan on first use of each class and cached,
- * so repeated validations avoid metadata lookups and per-call allocations.
+ * Run the compiled checks of every field against the values of `instance`.
  * @throws {ValidationError} on the first failing check
  */
-export function validate(instance: object): void {
-  const plan = getPlan(instance);
-  if (plan === undefined) {
-    return;
-  }
-
+export function validateWithPlan(plan: CompiledPlan, instance: object): void {
   const source = instance as Record<PropertyKey, unknown>;
   const { fields } = plan;
 
@@ -207,4 +206,19 @@ export function validate(instance: object): void {
       }
     }
   }
+}
+
+/**
+ * Run the registered checks of every field against the current values of `instance`.
+ * The class is inferred from `instance`'s prototype; plain objects without a DTO
+ * prototype have no fields and pass.
+ * @throws {ValidationError} on the first failing check
+ */
+export function validate(instance: object): void {
+  const proto = _getPrototypeOf(instance);
+  if (_isNil(proto)) {
+    return;
+  }
+  const plan = getPlan(proto.constructor as Constructor);
+  validateWithPlan(plan, instance);
 }

@@ -51,6 +51,8 @@ export type {
 } from './types/middleware.js';
 
 export type { NestifyOptions, RouteDescription } from '@core/types/index.js';
+export type { NestifyValidationCompiler } from '@core/types/validation.js';
+export { defaultValidationCompiler } from '@core/validation/index.js';
 
 export type { FastifyRequest as NestifyRequest, FastifyReply as NestifyReply } from 'fastify';
 

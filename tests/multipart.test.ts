@@ -31,7 +31,7 @@ describe('Multipart File Upload', () => {
     class SingleFileController {
       @Post('single')
       @File()
-      async uploadSingle(file: MultipartFile) {
+      async uploadSingle({ file }: { file: MultipartFile }) {
         const buffer = await file.toBuffer();
         return {
           filename: file.filename,
@@ -84,7 +84,7 @@ describe('Multipart File Upload', () => {
     class MultiFileController {
       @Post('multiple')
       @Files()
-      async uploadMultiple(files: MultipartFile[]) {
+      async uploadMultiple({ files }: { files: MultipartFile[] }) {
         const results = await Promise.all(
           files.map(async (file) => ({
             filename: file.filename,

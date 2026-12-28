@@ -8,10 +8,9 @@ const unwrapArg =
 /**
  * Unwrap sugar for `@Args({ body: source })`.
  * The handler receives `(value, request, reply)` — the body value directly, not wrapped in an object.
- * With `@File` / `@Files` it receives `(value, file, request, reply)`.
  *
  * - `@Body()` or `@Body(true)`: raw `request.body`
- * - `@Body(DtoClass)`: convert + validate via `plainToInstance`
+ * - `@Body(DtoClass)`: convert + validate via `nestifyValidationCompiler` (default: `compileValidator`)
  * - `@Body((req, reply) => value)`: custom extractor
  */
 export const Body = unwrapArg('body');

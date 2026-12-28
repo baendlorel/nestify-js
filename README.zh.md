@@ -117,7 +117,7 @@ class UserController {
 
 ### 处理方法参数
 
-没有参数装饰器（也没有管道）时，处理方法收到 `(request, reply)`。`@Args` 把你要的值放在它们前面：`(args, request, reply)`。
+处理方法固定收到 `(args, request, reply)`：第一个参数是管道链产出的 args 对象，后面是 Fastify 的 request 和 reply。使用 `@Args` 时，`args` 包含 spec 中每个 key 对应的值：
 
 ```typescript
 const createArgs = {
@@ -143,9 +143,9 @@ class TeamController {
 | DTO 类                      | 转换并校验后的实例；校验失败返回 400 | `body`、`params`、`query` |
 | `(request, reply) => value` | 函数的返回值（可以是异步的）         | 任意                      |
 
-DTO 类至少要有一个校验装饰器。无效的 spec 在类定义时就会报错。
+DTO 转换交给实例上的 `nestifyValidationCompiler`（默认使用 `@nestify-js/validator` 的编译校验器，原地转换并校验 plain 对象，不创建 DTO 实例）。可通过 `nestify(AppModule, { nestifyValidationCompiler })` 全局配置，或直接设置 `app.nestifyValidationCompiler`；无效的 spec 在类定义时就会报错。
 
-`@Body`、`@Params`、`@Query` 是单个 key 的简写，直接传值本身：`(value, request, reply)`。来源默认为 `true`。
+`@Body`、`@Params`、`@Query` 是单个 key 的简写，直接传值本身：`(value, request, reply)`。来源默认为 `true`。这三个装饰器互斥，一个方法只能使用其中一个（写在最上面的生效）。
 
 ```typescript
 @Get('/')
@@ -301,13 +301,14 @@ class ApiController {
 
 ### Pipe（管道）
 
-管道负责校验和转换输入数据；每个管道的返回值会成为下一个管道的 `input`。管道在守卫和拦截器进入阶段之后执行，抛出的错误交给 Nestify 过滤器。Fastify 自带的路由校验已关闭：拿到 `schema` 的管道需要自己负责检查。请求校验通常用 DTO 配合[参数装饰器](#处理方法参数)就够了。
+管道负责校验和转换路由的 args 对象。管道在守卫和拦截器进入阶段之后执行，抛出的错误交给 Nestify 过滤器。每个请求的初始输入是全新的 `{}` 对象；每个管道的返回值成为下一个管道的 `input`，最后一个管道的返回值成为处理方法的第一个参数（`args`）。Fastify 自带的路由校验已关闭：拿到 `schema` 的管道需要自己负责检查。
 
 ```typescript
 @Pipe()
 class TrimPipe extends NestifyPipe {
-  async transform(context: ExecutionContext, input: any[], schema?: PipeFullSchema) {
-    return input.map((v) => (typeof v === 'string' ? v.trim() : v));
+  async transform(context: ExecutionContext, args: any = {}, schema?: PipeFullSchema) {
+    // 每个管道接收并返回 args 对象
+    return { ...args, body: args.body };
   }
 }
 
@@ -316,19 +317,19 @@ class TrimPipe extends NestifyPipe {
 class UserController {
   @Post('/')
   @UsePipes(TrimPipe)
-  createUser() {
+  createUser(args: any) {
     // ...
   }
 }
 ```
 
-没有参数装饰器时，最后一个管道返回的数组会展开为处理方法的参数：
+`@Args` / `@Body` / `@Params` / `@Query` 通过内置管道实现，并在管道链中最先执行。用户管道随后拿到提取好的 args 对象，可以继续转换：
 
 ```typescript
 @Pipe()
 class ClientIpPipe extends NestifyPipe {
-  transform(context: ExecutionContext, input: any[]) {
-    return [...input, context.switchToHttp().getRequest().ip];
+  transform(context: ExecutionContext, args: any = {}) {
+    return { ...args, ip: context.switchToHttp().getRequest().ip };
   }
 }
 
@@ -336,13 +337,11 @@ class ClientIpPipe extends NestifyPipe {
 class UserController {
   @Get('/ip')
   @UsePipes(ClientIpPipe) // 需要在某个模块的 `providers` 中注册
-  getIp(ip: string) {
-    return { ip };
+  getIp(args: { ip: string }) {
+    return { ip: args.ip };
   }
 }
 ```
-
-使用 [`@Args` / `@Body` / `@Params` / `@Query`](#处理方法参数) 时，管道仍会先执行，但返回值会被忽略，[上传路由](#文件上传)除外。
 
 ### Filter（异常过滤器）
 
@@ -399,13 +398,13 @@ class AppModule {}
 
 `@File` 和 `@Files` 会在调用处理方法前将上传文件读入内存，以检测大小限制；文件超限时返回 413。提供的 `file` 流从缓冲内容读取，请根据配置的限制评估内存占用。
 
-单独使用时，处理方法只收到上传的文件。与参数装饰器组合时，文件排在第二位：
+`@File` 会把上传文件放到 `args.file`，`@Files` 放到 `args.files`；与 `@Args` 组合时，参数提取和上传结果合并在同一个 args 对象里：
 
 ```typescript
 @Post('/:id/avatar')
-@Params(IdDto)
+@Args({ params: IdDto })
 @File()
-uploadAvatar(params: IdDto, file: MultipartFile, request: FastifyRequest, reply: FastifyReply) {
+uploadAvatar({ params, file }: { params: IdDto; file: MultipartFile }, request: FastifyRequest, reply: FastifyReply) {
   return { id: params.id, filename: file.filename };
 }
 ```
@@ -538,6 +537,7 @@ const app = await nestify(AppModule, {
 | `useGlobalGuards`                   | `ProviderOptions[]`                        | 全局生效，按数组顺序：全局 → 控制器 → 方法                                                           |
 | `useGlobalInterceptors`             | `ProviderOptions[]`                        | 全局生效，按数组顺序：全局 → 控制器 → 方法 → 控制器 → 全局                                           |
 | `useGlobalPipes`                    | `ProviderOptions[]`                        | 全局生效，按数组顺序：全局 → 控制器 → 方法                                                           |
+| `nestifyValidationCompiler`         | `NestifyValidationCompiler`                | 转换并校验 DTO 参数来源；默认使用 `defaultValidationCompiler`（`@nestify-js/validator`）             |
 | `useGlobalFilters`                  | `ProviderOptions[]`                        | 全局生效，作为最底层的过滤器                                                                         |
 
 ### `apply(app, options)`

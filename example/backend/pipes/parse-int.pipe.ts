@@ -5,18 +5,17 @@ import { BadRequestException } from '../../../packages/core/src/exceptions/index
 
 @Pipe()
 export class ParseIntPipe implements NestifyPipe {
-  async transform(context: ExecutionContext, input?: any[], schema?: PipeFullSchema): Promise<any[]> {
-    if (!input || input.length === 0) {
-      return input || [];
+  async transform(_context: ExecutionContext, input: any = {}, _schema?: PipeFullSchema): Promise<any> {
+    if (!input || typeof input !== 'object' || !('id' in input)) {
+      return input;
     }
 
-    // Transform first argument
-    const value = input[0];
-    const val = parseInt(value, 10);
+    const value = (input as { id: unknown }).id;
+    const val = parseInt(String(value), 10);
     if (isNaN(val)) {
-      throw new BadRequestException(`Validation failed: "${value}" is not an integer`);
+      throw new BadRequestException(`Validation failed: "${String(value)}" is not an integer`);
     }
 
-    return [val, ...input.slice(1)];
+    return { ...input, id: val };
   }
 }

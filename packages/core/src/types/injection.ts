@@ -4,6 +4,7 @@ import type { AnyFunction, Constructor, SSKey } from '@core/types/primitives.js'
 
 import type { FastifyRequest as NestifyRequest } from 'fastify';
 import type { NestifyInstance } from '@core/types/instance.js';
+import type { NestifyValidationCompiler } from '@core/types/validation.js';
 
 export interface BaseHttpException {
   readonly message: string;
@@ -123,6 +124,13 @@ export interface NestifyOptions {
    * @default false
    */
   onlyInternalServerError: boolean;
+
+  /**
+   * Compiler used to convert + validate DTO-based argument sources.
+   * - Defaults to `defaultValidationCompiler` (`@nestify-js/validator` + `compileValidator`)
+   * - Stored on the `NestifyInstance`, so different app instances can use different compilers.
+   */
+  nestifyValidationCompiler: NestifyValidationCompiler;
 
   /**
    * Middlewares listed here are no need to be registered in `@Module({providers:[...]})` manually.

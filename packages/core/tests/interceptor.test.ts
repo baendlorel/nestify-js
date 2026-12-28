@@ -58,7 +58,7 @@ class Recover extends NestifyInterceptor {
 
 @Pipe()
 class ThrowingPipe extends NestifyPipe {
-  transform(): any[] {
+  transform(): any {
     throw new Error('pipe failed');
   }
 }

@@ -3,7 +3,6 @@ import { type Constructor } from '@nestify-js/shared';
 import { _define, _values, sym } from '@nestify-js/shared';
 
 import {
-  metaGet,
   metaGetController,
   metaGetFirstMethodPipe,
   metaGetRoute,
@@ -19,7 +18,7 @@ import { createGuard } from './middlewares/guard.js';
 import { createFilter } from './middlewares/filter.js';
 import { createPipe } from './middlewares/pipe.js';
 import { createInterceptor } from './middlewares/interceptor.js';
-import { compileArgs } from './args.js';
+import { createArgsPipe } from './args.js';
 
 function concatRoute(...routes: string[][]): string {
   const flatRoutes = routes
@@ -76,20 +75,18 @@ export function registerController(app: NestifyInstance, controller: Constructor
     const guard = createGuard(app, getGuards(field));
     const filter = createFilter(app, getFilters(field));
     const pipes = getPipes(field);
-    const pipe = createPipe(app, pipes);
-
-    // Compile @Args once at registration time.
+    // `@Args` / `@Body` / `@Params` / `@Query` are implemented as a built-in pipe
+    // that runs before the user pipes of this route.
     const argsMeta = routeConfig[sym.route.args];
-    const resolveArgs = argsMeta && compileArgs(argsMeta);
-    // @File / @Files declare this metadata — the same condition PipeFile itself activates on.
-    const hasUpload = !!metaGet(controller, [sym.file, field]);
+    const leadingTasks = argsMeta ? [createArgsPipe(app, argsMeta)] : [];
+    const pipe = createPipe(app, pipes, leadingTasks);
 
     const firstMethodPipe = metaGetFirstMethodPipe(controller, field);
     const firstMethodPipeSchema = firstMethodPipe?.schema;
     const description = routeConfig[sym.route.description];
     const schema = firstMethodPipeSchema || description ? { ...firstMethodPipeSchema, ...description } : undefined;
 
-    const handler = createHandler(controller, origin, { interceptor, guard, filter, pipe }, resolveArgs, hasUpload);
+    const handler = createHandler(controller, origin, { interceptor, guard, filter, pipe }, argsMeta?.unwrap);
 
     app.log.debug(`Register - ${url} (${method.toUpperCase()})`);
 

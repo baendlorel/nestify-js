@@ -23,19 +23,19 @@ describe('multipart file size limits', () => {
   class ControllerClass {
     @Post('single')
     @File({ limits: { fileSize: 3 } })
-    async single(file: MultipartFile) {
+    async single({ file }: { file: MultipartFile }) {
       return { size: (await file.toBuffer()).length };
     }
 
     @Post('multiple')
     @Files({ limits: { fileSize: 3 } })
-    async multiple(files: MultipartFile[]) {
+    async multiple({ files }: { files: MultipartFile[] }) {
       return { size: (await files[0].toBuffer()).length };
     }
 
     @Post('stream')
     @File({ limits: { fileSize: 3 } })
-    async stream(file: MultipartFile) {
+    async stream({ file }: { file: MultipartFile }) {
       let size = 0;
       for await (const chunk of file.file) size += chunk.length;
       return { size };
@@ -49,7 +49,7 @@ describe('multipart file size limits', () => {
 
     @Post('count')
     @Files({ limits: { files: 1, fileSize: 1024 } })
-    count(files: MultipartFile[]) {
+    count({ files }: { files: MultipartFile[] }) {
       return { n: files.length };
     }
   }
@@ -113,17 +113,17 @@ describe('uploads combined with argument decorators', () => {
 
   @Controller()
   class ControllerClass {
-    @Post('sugar/:id')
-    @Params(IdDto)
+    @Post('args/:id')
+    @Args({ params: IdDto })
     @File()
-    async sugar(params: IdDto, file: MultipartFile, req: FastifyRequest) {
+    async args({ params, file }: { params: IdDto; file: MultipartFile }, req: FastifyRequest) {
       return { id: params.id, size: (await file.toBuffer()).length, url: req.url };
     }
 
-    @Post('args/:id')
+    @Post('files/:id')
     @Args({ params: IdDto })
     @Files()
-    args({ params }: { params: IdDto }, files: MultipartFile[], req: FastifyRequest) {
+    files({ params, files }: { params: IdDto; files: MultipartFile[] }, req: FastifyRequest) {
       return { id: params.id, size: files.length, url: req.url };
     }
   }
@@ -140,8 +140,8 @@ describe('uploads combined with argument decorators', () => {
           headers: { 'content-type': 'multipart/form-data; boundary=boundary' },
           payload: payload('ab'),
         });
-      expect((await request('/sugar/7')).json()).toEqual({ id: 7, size: 2, url: '/sugar/7' });
-      expect((await request('/args/7')).json()).toEqual({ id: 7, size: 1, url: '/args/7' });
+      expect((await request('/args/7')).json()).toEqual({ id: 7, size: 2, url: '/args/7' });
+      expect((await request('/files/7')).json()).toEqual({ id: 7, size: 1, url: '/files/7' });
     } finally {
       await app.close();
     }

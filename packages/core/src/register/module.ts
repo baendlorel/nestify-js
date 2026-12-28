@@ -25,6 +25,7 @@ export function registerModule(app: NestifyInstance, opts: NestifyOptions) {
   app.injector = new Injector();
   app.collection = new Collection();
   app.onlyInternalServerError = opts.onlyInternalServerError;
+  app.nestifyValidationCompiler = opts.nestifyValidationCompiler;
 
   // #region init functions
 

@@ -43,8 +43,8 @@ export interface PipeOptions {
   schema?: PipeFullSchema;
 
   /**
-   * Pipe class
-   * - if `inputPath` is not given, pipe transformer will take the whole `request`
+   * Pipe class or provider token; `transform(context, args, schema?)` receives
+   * the current args object and returns the next one
    */
   pipe: SSKey | Constructor<NestifyPipeLike>;
 }
@@ -102,11 +102,11 @@ export interface NestifyPipeLike {
    * Like transform in NestJS Pipe, validation and transformation are done here
    *
    * @param context like in NestJS, it can `.switchToHttp()` and get `request` and `reply` object
-   * @param input comes from last pipe's return value, or `undefined` if it's the first
+   * @param input current args object, starts as `{}` for the first pipe
    * @param schema validation schema, if provided in the pipe options
-   * @returns returned value will be passed to the next pipe. The last pipe's return value will be passed to the controller.
+   * @returns next args object, passed to the next pipe or to the controller method
    */
-  transform(context: ExecutionContext, input: any[], schema: PipeFullSchema): OrPromise<any[]>;
+  transform(context: ExecutionContext, input: any, schema?: PipeFullSchema): OrPromise<any>;
 }
 
 /**

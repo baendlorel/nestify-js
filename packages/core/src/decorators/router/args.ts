@@ -1,13 +1,13 @@
 import type { AnyFunction } from '@core/types/primitives.js';
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { _entries, _metaGetByClass, sym } from '@nestify-js/shared';
+import { _entries } from '@nestify-js/shared';
 import { expectMethodDecorator, expectObject, expect, isClass } from '@core/asserts/index.js';
 import { metaSetArgs } from '@core/register/meta.js';
 
 /**
  * A source for one argument field:
  * - `true`: pass the raw request part through without validation (reserved keys only)
- * - A DTO class (constructor with validator decorators): convert + validate via `plainToInstance`
+ * - A DTO class: converted + validated through `nestifyValidationCompiler` (reserved keys only)
  * - A function `(req, reply) => value`: custom extractor (sync or async)
  */
 export type ArgSource = true | (new (...args: any[]) => object) | ((req: FastifyRequest, reply: FastifyReply) => any);
@@ -56,12 +56,6 @@ export function argsDecorator(spec: ArgsSpec, unwrap?: ReservedArgKey) {
           `@Args: 'true' and DTO class sources are only allowed for reserved keys (${reservedKeyList}), got '${key}'`,
         );
       }
-      if (isDto) {
-        expect(
-          _metaGetByClass(source, [sym.validator]) !== undefined,
-          `@Args: DTO class '${source.name}' for '${key}' has no validator decorators`,
-        );
-      }
     }
 
     metaSetArgs(context, { spec, unwrap });
@@ -74,9 +68,8 @@ export function argsDecorator(spec: ArgsSpec, unwrap?: ReservedArgKey) {
  * The handler receives `(argsObj, request, reply)` where `argsObj` contains
  * one key per entry in the spec. Reserved keys (`body`, `params`, `query`)
  * read from the corresponding request part when source is `true` or a DTO class.
- * Other keys must use a function extractor.
- *
- * With `@File` / `@Files` the handler receives `(argsObj, file, request, reply)`.
+ * Other keys must use a function extractor. A custom compiler is responsible for
+ * its own return value; returning `undefined` is the user's responsibility.
  *
  * Multiple `@Args` on the same method: the last applied (topmost in source) wins.
  *
