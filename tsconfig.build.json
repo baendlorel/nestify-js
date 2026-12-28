@@ -6,6 +6,6 @@
     // 继承基础配置，但可以覆盖一些选项
     "declaration": false
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["tests/**/*"]
+  "include": ["packages/*/src/**/*.ts"],
+  "exclude": ["**/node_modules", "**/dist", "**/tests"]
 }
