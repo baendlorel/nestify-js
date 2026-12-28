@@ -96,35 +96,42 @@ function convertTyped(field: CompiledField, value: unknown): unknown {
   return value;
 }
 
+function applyField(plain: Record<PropertyKey, unknown>, field: CompiledField): void {
+  const sourceKey = sourceKeyOf(field, plain);
+  if (!_hasOwn(plain, sourceKey)) {
+    return;
+  }
+
+  let value = plain[sourceKey];
+  if (field.type) {
+    value = convertTyped(field, value);
+  }
+  if (field.transform) {
+    value = field.transform({ value, key: field.key, obj: plain });
+  }
+
+  if (sourceKey !== field.key) {
+    delete plain[sourceKey];
+  }
+  plain[field.key] = value;
+}
+
+function applyDefault(plain: Record<PropertyKey, unknown>, field: CompiledField): void {
+  if (field.optional && field.defaultValue && _isNil(plain[field.key])) {
+    plain[field.key] = field.defaultValue(plain);
+  }
+}
+
 function convertSingle(plan: ReturnType<typeof getPlan>, plain: unknown): unknown {
   if (!_isRecord(plain)) {
     return plain;
   }
 
   for (const field of plan.fields) {
-    const sourceKey = sourceKeyOf(field, plain);
-    if (!_hasOwn(plain, sourceKey)) {
-      continue;
-    }
-
-    let value = plain[sourceKey];
-    if (field.type) {
-      value = convertTyped(field, value);
-    }
-    if (field.transform) {
-      value = field.transform({ value, key: field.key, obj: plain });
-    }
-
-    if (sourceKey !== field.key) {
-      delete plain[sourceKey];
-    }
-    plain[field.key] = value;
+    applyField(plain, field);
   }
-
   for (const field of plan.fields) {
-    if (field.optional && field.defaultValue && _isNil(plain[field.key])) {
-      plain[field.key] = field.defaultValue(plain);
-    }
+    applyDefault(plain, field);
   }
 
   validateWithPlan(plan, plain);

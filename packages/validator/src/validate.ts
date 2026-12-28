@@ -1,9 +1,11 @@
 import type { Constructor } from '@nestify-js/shared';
-import { _getPrototypeOf, _isArray, _isNil } from '@nestify-js/shared';
+import { _getPrototypeOf, _isArray, _isNil, _ownKeys } from '@nestify-js/shared';
 import { ValidationError } from './errors.js';
 import {
   fieldMetas,
   type Check,
+  type FieldMeta,
+  type Rule,
   type TransformFn,
   type ValidationArguments,
   type ValidationOptions,
@@ -44,6 +46,34 @@ export interface CompiledPlan {
 
 const planCache = new WeakMap<Constructor, CompiledPlan>();
 
+function compileRule({ check, options, constraints, allowNil }: Rule): CompiledRule {
+  return {
+    check,
+    each: options?.each === true,
+    allowNil: allowNil === true,
+    constraints: constraints ?? [],
+    message: options?.message,
+    context: options?.context,
+  };
+}
+
+function compileField(key: PropertyKey, meta: FieldMeta): CompiledField {
+  const property = String(key);
+  return {
+    key,
+    property,
+    eachProperty: `each value in ${property}`,
+    optional: meta.optional === true,
+    defaultValue: meta.defaultValue,
+    when: meta.when ?? [],
+    rules: (meta.checks ?? []).map(compileRule),
+    type: meta.type,
+    typeEach: meta.typeEach === true,
+    transform: meta.transform,
+    exposeName: meta.exposeName,
+  };
+}
+
 export function getPlan(cls: Constructor): CompiledPlan {
   let plan = planCache.get(cls);
   if (plan !== undefined) {
@@ -51,43 +81,7 @@ export function getPlan(cls: Constructor): CompiledPlan {
   }
 
   const metas = fieldMetas(cls);
-  const fields: CompiledField[] = [];
-
-  for (const key of Reflect.ownKeys(metas)) {
-    const meta = metas[key as PropertyKey];
-    const optional = meta.optional === true;
-    const when = meta.when ?? [];
-    const checks = meta.checks ?? [];
-
-    const property = String(key);
-    const rules: CompiledRule[] = [];
-    for (let i = 0; i < checks.length; i++) {
-      const { check, options, constraints, allowNil } = checks[i];
-      const each = options?.each === true;
-      rules.push({
-        check,
-        each,
-        allowNil: allowNil === true,
-        constraints: constraints ?? [],
-        message: options?.message,
-        context: options?.context,
-      });
-    }
-
-    fields.push({
-      key,
-      property,
-      eachProperty: `each value in ${property}`,
-      optional,
-      defaultValue: meta.defaultValue,
-      when,
-      rules,
-      type: meta.type,
-      typeEach: meta.typeEach === true,
-      transform: meta.transform,
-      exposeName: meta.exposeName,
-    });
-  }
+  const fields = _ownKeys(metas).map((key) => compileField(key, metas[key as PropertyKey]));
 
   plan = { targetName: (cls as { name?: string })?.name ?? '', fields };
   planCache.set(cls, plan);
@@ -140,69 +134,58 @@ function fail(
   throw new ValidationError(field.property, message, rule.context);
 }
 
+function checkEach(rule: CompiledRule, value: unknown, name: string): string | undefined {
+  if (_isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const failure = rule.check(value[i], name);
+      if (failure !== undefined) {
+        return failure;
+      }
+    }
+    return undefined;
+  }
+  if (value instanceof Set || value instanceof Map) {
+    for (const item of value.values()) {
+      const failure = rule.check(item, name);
+      if (failure !== undefined) {
+        return failure;
+      }
+    }
+    return undefined;
+  }
+  return rule.check(value, name);
+}
+
+function runRule(rule: CompiledRule, field: CompiledField, value: unknown): string | undefined {
+  if (rule.allowNil && _isNil(value)) {
+    return undefined;
+  }
+  return rule.each ? checkEach(rule, value, field.eachProperty) : rule.check(value, field.property);
+}
+
 /**
  * Run the compiled checks of every field against the values of `instance`.
  * @throws {ValidationError} on the first failing check
  */
 export function validateWithPlan(plan: CompiledPlan, instance: object): void {
   const source = instance as Record<PropertyKey, unknown>;
-  const { fields } = plan;
 
-  for (let fi = 0; fi < fields.length; fi++) {
-    const field = fields[fi];
+  for (let fi = 0; fi < plan.fields.length; fi++) {
+    const field = plan.fields[fi];
     const value = source[field.key];
 
     if (field.optional && _isNil(value)) {
       continue;
     }
-
-    const when = field.when;
-    let active = true;
-    for (let wi = 0; wi < when.length; wi++) {
-      if (!when[wi](value)) {
-        active = false;
-        break;
-      }
-    }
-    if (!active) {
+    if (!field.when.every((check) => check(value))) {
       continue;
     }
 
-    const rules = field.rules;
-    for (let ri = 0; ri < rules.length; ri++) {
-      const rule = rules[ri];
-      if (rule.allowNil && _isNil(value)) {
-        continue;
-      }
-
-      if (!rule.each) {
-        const failure = rule.check(value, field.property);
-        if (failure !== undefined) {
-          fail(plan, field, rule, instance, value, failure);
-        }
-        continue;
-      }
-
-      // `each: true`: arrays are the common case, Set / Map iterate their values, anything else is one item.
-      if (_isArray(value)) {
-        for (let i = 0; i < value.length; i++) {
-          const failure = rule.check(value[i], field.eachProperty);
-          if (failure !== undefined) {
-            fail(plan, field, rule, instance, value, failure);
-          }
-        }
-      } else if (value instanceof Set || value instanceof Map) {
-        for (const item of value.values()) {
-          const failure = rule.check(item, field.eachProperty);
-          if (failure !== undefined) {
-            fail(plan, field, rule, instance, value, failure);
-          }
-        }
-      } else {
-        const failure = rule.check(value, field.eachProperty);
-        if (failure !== undefined) {
-          fail(plan, field, rule, instance, value, failure);
-        }
+    for (let ri = 0; ri < field.rules.length; ri++) {
+      const rule = field.rules[ri];
+      const failure = runRule(rule, field, value);
+      if (failure !== undefined) {
+        fail(plan, field, rule, instance, value, failure);
       }
     }
   }

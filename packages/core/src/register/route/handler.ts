@@ -26,6 +26,7 @@ export function createHandler(
     const context = new ExecutionContext([request, reply], 'http', controller, method);
     let interceptorHandlers: NestifyInterceptorNextHandler[] = [];
 
+    let outcome: { ok: true; value: unknown } | { ok: false; error: unknown };
     try {
       // Guards
       await guard(context);
@@ -42,19 +43,14 @@ export function createHandler(
 
       // Controller method + interceptor leave
       const result = await method(first, request, reply);
-      const outcome = await runReverseInterceptors(interceptorHandlers, { ok: true, value: result });
-      if (outcome.ok) {
-        return outcome.value;
-      }
-
-      await filter(context, outcome.error);
+      outcome = await runReverseInterceptors(interceptorHandlers, { ok: true, value: result });
     } catch (e) {
-      const outcome = await runReverseInterceptors(interceptorHandlers, { ok: false, error: e });
-      if (outcome.ok) {
-        return outcome.value;
-      }
-
-      await filter(context, outcome.error);
+      outcome = await runReverseInterceptors(interceptorHandlers, { ok: false, error: e });
     }
+
+    if (outcome.ok) {
+      return outcome.value;
+    }
+    await filter(context, outcome.error);
   };
 }
