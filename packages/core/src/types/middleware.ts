@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { Constructor, SSKey, OrPromise, AnyFunction } from '@nestify-js/shared';
+import type { Constructor, SSKey, OrPromise } from '@nestify-js/shared';
 import type { ExecutionContext } from '@core/common/execution-context.js';
 import type { InjectToken } from './injection.js';
 

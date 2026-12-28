@@ -20,7 +20,7 @@ function tsconfigPathsPlugin(): Plugin {
   return {
     name: 'vite-plugin-tsconfig-paths',
     enforce: 'pre',
-    async resolveId(source, importer, ctx) {
+    async resolveId(source, importer, _ctx) {
       for (const [prefix, replacement] of Object.entries(mappings)) {
         if (source.startsWith(prefix)) {
           // Use path.join to properly concatenate the replacement with the remaining path

@@ -17,11 +17,11 @@ export async function registerOpenApi(app: NestifyInstance, openApi: Array<{ pat
     throw new NestifyError('Invalid OpenAPI configuration');
   }
 
-  for (const { path, format } of openApi) {
+  for (const { path } of openApi) {
     await app.route({
       method: 'GET',
       url: path,
-      handler: async (request, reply) => {},
+      handler: async () => {},
     });
   }
 }

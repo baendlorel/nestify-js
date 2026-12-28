@@ -1,5 +1,4 @@
 import type { NestifyValidationCompiler } from '@core/types/validation.js';
-import type { Constructor } from '@core/types/primitives.js';
 import { compileValidator } from '@nestify-js/validator';
 
 /**
