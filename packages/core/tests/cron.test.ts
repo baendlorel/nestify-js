@@ -42,6 +42,34 @@ describe('cron lifecycle', () => {
     expect(app.getCronJobStates()).toEqual([]);
   });
 
+  it('start/stopCronJob return whether the uid matched, instead of silently ignoring', async () => {
+    vi.useFakeTimers();
+
+    class Task {
+      @Cron('* * * * * *', 'ctl')
+      handle() {}
+    }
+
+    const app = cronApp();
+    bindCronJob(app, new Task(), Task);
+    app.launchCronJobs();
+
+    expect(app.stopCronJob('ctl')).toBe(true);
+    expect(app.getCronJobStates()).toMatchObject([{ uid: 'ctl', running: false }]);
+    expect(app.startCronJob('ctl')).toBe(true);
+    expect(app.getCronJobStates()).toMatchObject([{ uid: 'ctl', running: true }]);
+
+    // unknown / undefined uid: no throw, returns false (and logs a warning via app.log)
+    expect(app.stopCronJob('no-such-uid')).toBe(false);
+    expect(app.startCronJob('no-such-uid')).toBe(false);
+    expect(app.stopCronJob(undefined as unknown as string)).toBe(false);
+    expect(app.startCronJob(undefined as unknown as string)).toBe(false);
+    // the known job is unaffected by the failed calls
+    expect(app.getCronJobStates()).toMatchObject([{ uid: 'ctl', running: true }]);
+
+    await app.close();
+  });
+
   it('registers every Cron provider, even when a non-Cron provider comes first', async () => {
     vi.useFakeTimers();
     const calls: string[] = [];

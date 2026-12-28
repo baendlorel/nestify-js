@@ -88,20 +88,32 @@ function initMethods(app: NestifyInstance, store: CronStore) {
 
   app.startCronJob = (uid: string) => {
     if (uid === undefined) {
-      console.warn(`startCronJob called with undefined uid, ignored.`);
-      return;
+      app.log.warn('startCronJob called with undefined uid, ignored.');
+      return false;
     }
 
-    findJobs(uid).forEach((job) => job.task.start());
+    const matched = findJobs(uid);
+    if (matched.length === 0) {
+      app.log.warn({ uid }, 'startCronJob: no cron job found for uid');
+      return false;
+    }
+    matched.forEach((job) => job.task.start());
+    return true;
   };
 
   app.stopCronJob = (uid: string) => {
     if (uid === undefined) {
-      console.warn(`stopCronJob called with undefined uid, ignored.`);
-      return;
+      app.log.warn('stopCronJob called with undefined uid, ignored.');
+      return false;
     }
 
-    findJobs(uid).forEach((job) => job.task.stop());
+    const matched = findJobs(uid);
+    if (matched.length === 0) {
+      app.log.warn({ uid }, 'stopCronJob: no cron job found for uid');
+      return false;
+    }
+    matched.forEach((job) => job.task.stop());
+    return true;
   };
 
   app.getCronJobStates = () =>
@@ -115,7 +127,6 @@ function initMethods(app: NestifyInstance, store: CronStore) {
 
   app.addHook('onClose', (_app, done) => {
     for (let i = 0; i < jobs.length; i++) {
-      // FIXED 关闭应用时直接销毁任务，计时与取消完全交给 node-cron。
       jobs[i].task.destroy();
     }
     jobs.length = 0;

@@ -11,7 +11,7 @@
 ## P0：发布阻塞项
 
 ### 1. 根测试目录不可运行，测试基线不是全绿
-本地运行 `npx vitest run`：`Test Files 5 failed | 24 passed (29)`，`Tests 148 passed (148)`。
+本地运行 `npx vitest run`：`Test Files 5 failed | 24 passed (29)`，`Tests 149 passed (149)`。
 - 失败的 5 个全部是根目录 `tests/*.test.ts`（apply / custom-decorator / main / module-dedupe / multipart）：`Cannot find package 'fastify' imported from tests/...` —— 根 `package.json` 没有把 `fastify` 放进 devDependencies，根测试目录实际不可运行。
 - `packages/nestify/tests/*` 与其余各包测试已全部通过（原 404 / `app.injector` undefined / `@UsePipes` 装饰器报错已随改造消失）。
 - 1.0 前应保证 `pnpm test` 全绿；目前 `tests/` 与 `packages/*/tests/` 仍是两代测试并存，建议合并/删旧。
@@ -25,11 +25,13 @@
 - 未知错误（含插件的 `FST_FILE_BUFFER_NOT_FOUND` / `FST_NO_FORM_DATA` 等服务端错误）按 500 处理，回显通用 message，原始错误挂在 `cause` 上供日志保留现场；
 - 新增 3 个 400 回归测试（`packages/core/tests/multipart-integration.test.ts`）。
 
-### 3. 仍有绕过 Fastify logger 的控制台输出
-- `packages/core/src/register/index.ts:46`：`console.log('Modules are all registered')`
-- `packages/core/src/schedule/cron.ts:91,100`：`console.warn(...)`（uid 为 undefined 时）
-
-路由级日志已改为 `app.log.debug`（已修复），但上述输出仍无法通过 `logger: false` 静音，且不结构化。另：`startCronJob/stopCronJob` 传入**未注册的 uid** 时静默忽略（`findJobs` 返回空数组），建议返回 boolean 或抛错/打日志。
+### 3. ✅ 仍有绕过 Fastify logger 的控制台输出
+已修复：
+- `register/index.ts` 的 `console.log('Modules are all registered')` → `app.log.debug`；
+- `cron.ts` 中 undefined uid 的 `console.warn` → `app.log.warn`；
+- `startCronJob/stopCronJob` 改为返回 `boolean`：uid 为 undefined 或未注册时返回 `false` 并经 `app.log.warn` 输出结构化警告（不再静默忽略），命中返回 `true`；`NestifyInstance` 类型签名同步更新；
+- 各包 src 中已无任何 `console.*` 输出，全部可被 `logger: false` / 日志级别静音；
+- 新增 uid 命中 / 未命中 / undefined 的返回值回归测试（`packages/core/tests/cron.test.ts`）。
 
 ---
 
@@ -111,7 +113,7 @@
 
 - [ ] 修复根测试目录（补 `fastify` devDependency 或合并/删除旧测试），保证全绿
 - [x] multipart 剩余客户端错误改为 400（非 multipart / 缺文件 / 字段不匹配）
-- [ ] 移除 / 改造 `register/index.ts` 与 `cron.ts` 的 console 输出；未知 uid 不再静默
+- [x] 移除 / 改造 `register/index.ts` 与 `cron.ts` 的 console 输出；未知 uid 不再静默
 - [ ] Throttle 内存硬上限真正生效
 - [ ] 修复 `expectModule` 失败缓存、拦截器返回值校验、模块 prefix 校验、重复路由装饰器
 - [ ] 工厂依赖延迟解析或缺失检查（惰性引用已支持），并文档化
@@ -124,7 +126,7 @@
 
 - `npx vitest run --reporter=dot`
   - `Test Files 5 failed | 24 passed (29)`
-  - `Tests 148 passed (148)`（含 multipart 新增的 3 个 400 回归测试）
+  - `Tests 149 passed (149)`（含 multipart 的 3 个 400 回归测试与 cron uid 返回值回归测试）
   - 失败的 5 个均为根 `tests/`：apply / custom-decorator / main / module-dedupe / multipart，原因均为缺少 `fastify` 依赖无法加载
   - 其余各包测试（含 nestify apply/auto-middleware/global-options、multipart、throttle、cron、interceptor、filter、validation、multi-instance、module-isolation 等）全部通过
 - `pnpm build core` 通过（esm/cjs + 声明文件）。

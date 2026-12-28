@@ -37,13 +37,15 @@ export interface NestifyInstance extends FastifyInstance {
 
   /**
    * Start a specific cron job by its UID.
+   * @returns `true` if at least one job matched; `false` (with a warning log) when uid is undefined or unknown.
    */
-  startCronJob(uid: string): void;
+  startCronJob(uid: string): boolean;
 
   /**
    * Stop a specific cron job by its UID.
+   * @returns `true` if at least one job matched; `false` (with a warning log) when uid is undefined or unknown.
    */
-  stopCronJob(uid: string): void;
+  stopCronJob(uid: string): boolean;
 
   /**
    * Readonly list of all registered cron jobs with their current states.

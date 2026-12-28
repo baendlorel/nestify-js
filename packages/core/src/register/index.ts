@@ -43,7 +43,7 @@ export async function apply(app: NestifyInstance, partialOpts: Partial<NestifyOp
 
   clear();
 
-  console.log(`Modules are all registered`);
+  app.log.debug('Modules are all registered');
 
   // Start cron jobs after all modules are initialized
   app.launchCronJobs();
