@@ -147,3 +147,65 @@ describe('uploads combined with argument decorators', () => {
     }
   });
 });
+
+describe('multipart client errors are 400, not 500', () => {
+  @Controller()
+  class ClientErrorController {
+    @Post('need-file')
+    @File('file')
+    needFile({ file }: { file: MultipartFile }) {
+      return { name: file.filename };
+    }
+  }
+  @Module({ controllers: [ClientErrorController], providers: [PipeFile] })
+  class ClientErrorApp {}
+
+  const withApp = async (fn: (app: Awaited<ReturnType<typeof nestify>>) => Promise<void>) => {
+    const app = await nestify(ClientErrorApp, { plugins: [[multipart, {}]] });
+    try {
+      await fn(app);
+    } finally {
+      await app.close();
+    }
+  };
+
+  it('rejects non-multipart requests with 400', async () => {
+    await withApp(async (app) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/need-file/',
+        headers: { 'content-type': 'application/json' },
+        payload: { hello: 'world' },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toContain('multipart');
+    });
+  });
+
+  it('rejects a missing file with 400', async () => {
+    await withApp(async (app) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/need-file/',
+        headers: { 'content-type': 'multipart/form-data; boundary=boundary' },
+        payload: '--boundary\r\nContent-Disposition: form-data; name="note"\r\n\r\nhello\r\n--boundary--\r\n',
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toContain('No file uploaded');
+    });
+  });
+
+  it('rejects a mismatched field name with 400', async () => {
+    await withApp(async (app) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/need-file/',
+        headers: { 'content-type': 'multipart/form-data; boundary=boundary' },
+        payload:
+          '--boundary\r\nContent-Disposition: form-data; name="other"; filename="test.txt"\r\nContent-Type: text/plain\r\n\r\nab\r\n--boundary--\r\n',
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toContain('Expected file field');
+    });
+  });
+});

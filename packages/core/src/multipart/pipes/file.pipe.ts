@@ -3,7 +3,7 @@ import type { NestifyPipeLike } from '@core/types/middleware.js';
 import type { FileUploadMeta, MultipartFile } from '@core/types/multipart.js';
 
 import { sym } from '@nestify-js/shared';
-import { BadRequestException, PayloadTooLargeException } from '@core/exceptions/index.js';
+import { BadRequestException, HttpException, PayloadTooLargeException } from '@core/exceptions/index.js';
 import { ExecutionContext } from '@core/common/execution-context.js';
 import { metaGet } from '@core/register/meta.js';
 import { _PipeSet } from '@core/decorators/middlewares/pipe.js';
@@ -39,7 +39,8 @@ class PipeFile implements NestifyPipeLike {
 
     // Check if multipart plugin is registered
     if (!request.isMultipart || !request.isMultipart()) {
-      throw new NestifyError('Request is not multipart/form-data. Did you register @fastify/multipart plugin?');
+      // FIXED 非 multipart 请求是客户端错误，按 400 返回，不再当作 500。
+      throw new BadRequestException('Request is not multipart/form-data. Did you register @fastify/multipart plugin?');
     }
 
     try {
@@ -67,11 +68,13 @@ class PipeFile implements NestifyPipeLike {
         const file = await request.file(partOptions);
 
         if (!file) {
-          throw new NestifyError(`No file uploaded${fieldName ? ` for field "${fieldName}"` : ''}`);
+          // FIXED 未上传文件是客户端错误，按 400 返回。
+          throw new BadRequestException(`No file uploaded${fieldName ? ` for field "${fieldName}"` : ''}`);
         }
 
         if (fieldName && file.fieldname !== fieldName) {
-          throw new NestifyError(`Expected file field "${fieldName}" but got "${file.fieldname}"`);
+          // FIXED 字段名不匹配是客户端错误，按 400 返回。
+          throw new BadRequestException(`Expected file field "${fieldName}" but got "${file.fieldname}"`);
         }
 
         const uploadedFile = new UploadedFile(file);
@@ -80,8 +83,12 @@ class PipeFile implements NestifyPipeLike {
         return { ...input, file: uploadedFile };
       }
     } catch (e) {
+      // FIXED 管道内抛出的 HTTP 异常（缺文件 / 字段不匹配 / 413 等）直接透传，不再被包装成 500。
+      if (e instanceof HttpException) {
+        throw e;
+      }
       const code = e instanceof Error && 'code' in e ? String((e as { code: unknown }).code) : '';
-      if (e instanceof PayloadTooLargeException || code === 'FST_REQ_FILE_TOO_LARGE') {
+      if (code === 'FST_REQ_FILE_TOO_LARGE') {
         // FIXED 保留 413 语义，避免被通用上传错误包装为其他状态。
         throw new PayloadTooLargeException('File exceeds the configured size limit');
       }
@@ -89,14 +96,19 @@ class PipeFile implements NestifyPipeLike {
       if (code === 'FST_FILES_LIMIT' || code === 'FST_PARTS_LIMIT' || code === 'FST_FIELDS_LIMIT') {
         throw new PayloadTooLargeException('Upload exceeds the configured count limits');
       }
-      // FIXED 非法 multipart 请求体按 400 返回。
-      if (code === 'FST_INVALID_MULTIPART_CONTENT_TYPE') {
-        throw new BadRequestException('Invalid multipart content type');
+      // FIXED 非法 multipart 请求体 / 协议违规 / 非法 JSON 字段都是客户端错误，按 400 返回。
+      if (
+        code === 'FST_INVALID_MULTIPART_CONTENT_TYPE' ||
+        code === 'FST_PROTO_VIOLATION' ||
+        code === 'FST_INVALID_JSON_FIELD_ERROR'
+      ) {
+        throw new BadRequestException('Invalid multipart request');
       }
-      if (e instanceof Error) {
-        throw new NestifyError(`File upload failed: ${e.message}`);
-      }
-      throw e;
+      // FIXED 未知错误（含插件的 FST_FILE_BUFFER_NOT_FOUND / FST_NO_FORM_DATA 等服务端错误）按 500 处理：
+      // 不回显原始 message，原始错误挂在 cause 上供日志序列化保留现场。
+      const err = new NestifyError('File upload failed');
+      err.cause = e;
+      throw err;
     }
   }
 }
